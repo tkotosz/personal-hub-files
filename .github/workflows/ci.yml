@@ -1,5 +1,5 @@
 # Tests and static analysis on every pull request and push to main: the same dev image as
-# `make test` / `make lint`, against a PostgreSQL service with hello's migrations applied. The
+# `make test` / `make lint`, against a PostgreSQL service with files' migrations applied. The
 # message broker is not needed: events go to the outbox table, and nothing in the tests sends
 # them on. The end-to-end check needs the whole platform and stays local (`make e2e`).
 
@@ -27,12 +27,12 @@ jobs:
       database:
         image: postgres:18.7-alpine
         env:
-          POSTGRES_USER: hello
-          POSTGRES_PASSWORD: hello
-          POSTGRES_DB: hello
+          POSTGRES_USER: files
+          POSTGRES_PASSWORD: files
+          POSTGRES_DB: files
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U hello"
+          --health-cmd "pg_isready -U files"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
@@ -46,7 +46,7 @@ jobs:
         with:
           context: .
           target: dev
-          tags: personal-hub/hello-dev
+          tags: personal-hub/files-dev
           load: true
           cache-from: type=gha,scope=dev
           cache-to: type=gha,scope=dev,mode=max
@@ -56,10 +56,14 @@ jobs:
           docker run --rm --network host -v "$PWD:/app" \
             -e APP_ENV=test \
             -e APP_SECRET=ci \
-            -e DATABASE_URL=postgresql://hello:hello@127.0.0.1:5432/hello \
+            -e DATABASE_URL=postgresql://files:files@127.0.0.1:5432/files \
+            -e SERVICE_TOKEN_SECRET=0000000000000000000000000000000000000000000000000000000000000000 \
+            -e FILES_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \
+            -e FILES_STORAGE=local-disk -e FILES_DATA_DIR=/tmp/files-data -e FILES_CACHE_DIR=/tmp/files-cache \
+            -e FILES_SPOOL_DIR=/tmp/files-cache/spool -e FILES_ACCESS_FILE=/app/tests/fixtures/access.json \
             -e MESSAGE_BROKER_DSN=amqp://unused:unused@127.0.0.1:5672/%2f/events \
             -e MESSAGE_BROKER_HOST=127.0.0.1 \
-            personal-hub/hello-dev sh -ec '
+            personal-hub/files-dev sh -ec '
               composer install --no-progress --no-interaction
               bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
               vendor/bin/phpunit

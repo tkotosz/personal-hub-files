@@ -6,7 +6,7 @@ PLATFORM_DIR ?= ../personal-hub
 DEV := docker compose -f compose.dev.yaml
 RUN := $(DEV) run --rm --no-TTY
 
-.PHONY: setup up down logs test lint serve serve-down
+.PHONY: setup up down logs test test-drive lint serve serve-down
 
 setup: ## Create .env, the database, broker user and token secret (in the running platform)
 	PLATFORM_DIR=$(PLATFORM_DIR) bin/setup
@@ -31,7 +31,11 @@ lint: ## PHPStan
 
 serve: ## The service on http://127.0.0.1:58100 with local-disk storage (tokens: SERVICE_TOKEN_SECRET in compose.dev.yaml)
 	$(DEV) build -q files-dev
-	$(DEV) --profile serve up -d --wait files-serve
+	$(DEV) --profile serve up -d files-serve
 
 serve-down:
 	$(DEV) --profile serve --profile tools down -v
+
+test-drive: ## The Google Drive adapter against the real Drive (DRIVE_TEST_* in the environment; a folder personal-hub-spike, deleted after)
+	$(DEV) build -q files-dev
+	$(RUN) -e DRIVE_TEST_CLIENT_ID -e DRIVE_TEST_CLIENT_SECRET -e DRIVE_TEST_REFRESH_TOKEN files-dev vendor/bin/phpunit --filter GoogleDriveStorageTest

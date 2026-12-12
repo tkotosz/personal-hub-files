@@ -1,5 +1,5 @@
-# Builds hello's image on every push to main and pushes it to Docker Hub as
-# tkotosz/personal-hub-hello:<commit> (and :latest). bin/deploy waits for it.
+# Builds files's image on every push to main and pushes it to Docker Hub as
+# tkotosz/personal-hub-files:<commit> (and :latest). bin/deploy waits for it.
 #
 # Setup: a Docker Hub access token with Read & Write permission, saved as the repository
 # secret DOCKERHUB_TOKEN.
@@ -36,7 +36,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: |
-            tkotosz/personal-hub-hello:${{ github.sha }}
-            tkotosz/personal-hub-hello:latest
+            tkotosz/personal-hub-files:${{ github.sha }}
+            tkotosz/personal-hub-files:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max

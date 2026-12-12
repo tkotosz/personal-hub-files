@@ -1,49 +1,58 @@
 # AGENTS.md
 
-hello is the example service of personal-hub (`tkotosz/personal-hub`): a headless GraphQL
-subgraph (Symfony on FrankenPHP) with an outbox for its events. It is the template for real
-services: copy it, rename, replace the greetings. personal-hub's `docs/architecture.md` is the
-source of truth for the service contract and how a service joins the platform.
+files is personal-hub's (`tkotosz/personal-hub`) service for files: the bytes in the owner's
+Google Drive (or on a local disk, the local stand-in), the list of them in its own database.
+Services store and read files through its HTTP API; the owner through the gateways (GraphQL)
+and the file route on the admin address. personal-hub's `contract/files.md` is the contract
+(identity tokens, paths, access by label, the HTTP API, GraphQL, events); its
+`docs/architecture.md` the rest of the service contract.
 
 ## Commands
 
-personal-hub must be running beside this repository (`../personal-hub`, or `PLATFORM_DIR`).
-
-- `make up` — creates `.env` (app secret; database and broker user through personal-hub's
-  `bin/add-service`), builds, starts hello on the platform's network, composes the gateways'
-  schemas. `make down` stops it (its data stays in the platform's database).
-- `make test` — PHPUnit (hello's tests use its database, in transactions that are rolled
-  back).
+- `make test` — PHPUnit against a PostgreSQL of its own (Compose project
+  `personal-hub-files-dev`, no platform needed). Tests use the database in transactions that
+  are rolled back, and the local-disk storage.
 - `make lint` — PHPStan.
-- `make e2e` — through the platform: create and publish a greeting with the private API, read
-  it with the public API, its events on the broker, one trace.
-- `make deploy` — deploys the latest `main` commit to the server once GitHub Actions has
-  pushed its image (needs personal-hub's `.env.production` and the deploy key).
+- `make test-drive` — the Google Drive adapter against the real Drive, with
+  `DRIVE_TEST_CLIENT_ID`, `DRIVE_TEST_CLIENT_SECRET`, `DRIVE_TEST_REFRESH_TOKEN` in the
+  environment (an OAuth client with scope `drive.file` and a refresh token for it). It works in
+  a folder `personal-hub-spike` of its own and deletes it at the end.
+- `make serve` — the service on http://127.0.0.1:58100 (local-disk storage), for trying the HTTP
+  API or for another repository's tests; tokens come from `SERVICE_TOKEN_SECRET` in
+  `compose.dev.yaml` (personal-hub's `bin/service-token` with that secret makes them).
+  `make serve-down` stops it and drops its data.
+- With personal-hub running beside this repository (`../personal-hub`, or `PLATFORM_DIR`):
+  `make up` creates `.env` (app secret, encryption key; database, broker user and
+  `SERVICE_TOKEN_SECRET` through personal-hub's `bin/add-service files .env --checks-tokens`),
+  builds, starts files on the platform's network, composes the gateways' schemas.
+- `make deploy` — deploys the latest `main` commit to the server once GitHub Actions has pushed
+  its image (needs personal-hub's `.env.production` and the deploy key).
 
-The greetings screens are in personal-hub's admin app (services have no UI).
+The files screens are in personal-hub's admin app (services have no UI).
 
 ## Layout
 
-- The service: `src/`, `config/`, `schema/` (its admin and public GraphQL schema files),
-  `migrations/`, `tests/`.
-- Shared code comes from three packages on Packagist: `tkotosz/graphql-federation` (the
-  subgraph), `tkotosz/cloudevents-outbox` (events through the outbox, Messenger adapter) and
-  `tkotosz/personal-hub-sdk` (paging, purge, correlation id, log fields). `config/services.yaml`
-  wires them explicitly; `src/Events/CorrelationIdExtension.php` puts the correlation id on
-  every recorded event.
-- `compose.yaml`: hello's containers on the platform's network (`personal-hub_default`), with
-  the labels that announce its subgraphs (`personal-hub.subgraph*`) and metrics
-  (`personal-hub.metrics`).
-- `.github/workflows/`: `ci.yml` runs the tests and PHPStan on every pull request (the dev image
-  against PostgreSQL; `make e2e` stays local, it needs the platform); `image.yml` builds and
-  pushes the image on every push to main, which `make deploy` waits for.
+- `src/Access/`: callers from identity tokens (`CallerTokens`), folder grants (`AccessRules`,
+  from the platform's `var/access/files.json`).
+- `src/Files/`: paths, the write side (`Files`), the read side (`FileRecords`), the purge.
+- `src/Storage/`: the storage port and its adapters: `LocalDiskStorage`, `GoogleDrive/` (plain
+  HTTP calls to the Drive API, scope `drive.file`; the database keeps path → Drive id),
+  `ReadCache` (Drive content on the cache volume, by sha256).
+- `src/Http/`: the HTTP API (`FilesController`), GraphQL, health and metrics.
+- `schema/admin.graphql`: the admin subgraph (no public one).
+- `compose.yaml`: on the platform's network, with the subgraph, metrics and file route labels;
+  `compose.dev.yaml`: the standalone checks.
 
 ## Rules that are easy to break
 
-- No login code: the platform's gateway-admin checks the token.
-- Every change others may care about is an event dispatched to the `outbox` transport, in the
-  same transaction.
-- The broker user may only use the `events` exchange and names starting with `hello.`
-  (Messenger's delay exchange is renamed to `hello.delays` for that).
-- Configuration comes from environment variables only; secrets never go into git.
+- Every request names its caller with an identity token; the owner's comes only from the
+  platform (login-check, the gateways). `/health`, `/metrics` and `{ _service { sdl } }` need
+  none.
+- A service reaches its own folder and the folders its labels grant; the owner every folder.
+- Bytes never go through GraphQL; uploads and downloads stream (nothing holds a whole file in
+  memory).
+- The storage is written first, then the record and its event in one transaction.
+- Every change is an event (`files.file.*`) in the outbox, in the same transaction.
+- Configuration comes from environment variables only; secrets never go into git. Real
+  personal files never go into tests or fixtures.
 - Pin exact image and package versions.

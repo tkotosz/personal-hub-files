@@ -56,6 +56,8 @@ services:
     volumes:
       - .:/app
     ports: ["127.0.0.1:58100:8080"]
+    # /health reports the message broker down here (there is none): not a reason to wait.
+    healthcheck: { disable: true }
     depends_on:
       database: { condition: service_healthy }
     profiles: [serve]
