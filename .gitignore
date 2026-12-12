@@ -1,0 +1,25 @@
+
+###> symfony/framework-bundle ###
+/.env.local
+/.env.local.php
+/.env.*.local
+/config/secrets/prod/prod.decrypt.private.php
+/public/bundles/
+/var/
+/vendor/
+###< symfony/framework-bundle ###
+
+###> phpunit/phpunit ###
+/phpunit.xml
+/.phpunit.cache/
+###< phpunit/phpunit ###
+/config/reference.php
+
+# Local settings (see .env.example)
+/.env
+/.env.*
+!/.env.example
+
+# Dependencies of the shared PHP code and the end-to-end check
+/sdk/php/vendor/
+node_modules/

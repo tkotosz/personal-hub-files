@@ -1,0 +1,39 @@
+#!/usr/bin/env sh
+# Deploys the latest commit on GitHub's main branch to the server: waits until GitHub Actions
+# has pushed its image to Docker Hub, makes sure the service has its database, broker user and
+# app secret there, copies compose.yaml to /opt/services/hello/, pulls and starts it, then
+# lets the platform compose the gateways' schemas. Reads the server's address and the deploy
+# key from personal-hub's .env.production.
+set -eu
+cd "$(dirname "$0")/.."
+platform=${PLATFORM_DIR:-../personal-hub}
+. "$platform/.env.production"
+ssh_() { ssh -i "$HOME/.ssh/personal-hub-deploy" -o IdentitiesOnly=yes "deploy@$SERVER_IP" "$@"; }
+
+git fetch -q origin main
+commit=$(git rev-parse origin/main)
+echo "Deploying hello $(git log -1 --format='%h %s' "$commit")"
+
+tries=0
+until curl -sf -o /dev/null "https://hub.docker.com/v2/repositories/tkotosz/personal-hub-hello/tags/$commit"; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 60 ]; then echo "tkotosz/personal-hub-hello:$commit is not on Docker Hub after 20 minutes" >&2; exit 1; fi
+  [ "$tries" -eq 1 ] && echo "Waiting for tkotosz/personal-hub-hello:$commit on Docker Hub…"
+  sleep 20
+done
+
+# First deploy on this server: the service's database, broker user and app secret.
+ssh_ "set -e; mkdir -p /opt/services/hello
+  if [ ! -f /opt/services/hello/.env ]; then
+    umask 077
+    printf 'APP_SECRET=%s\nIMAGE_NAME_PREFIX=tkotosz/personal-hub-\nIMAGE_TAG=\n' \"\$(openssl rand -hex 24)\" > /opt/services/hello/.env
+    /opt/personal-hub/bin/add-service hello /opt/services/hello/.env
+  fi"
+
+git show "$commit:compose.yaml" | ssh_ 'cat > /opt/services/hello/compose.yaml'
+ssh_ "set -e; cd /opt/services/hello
+  sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=$commit/' .env
+  docker compose pull -q hello hello-migrate hello-worker
+  docker compose up -d --no-build --wait --remove-orphans hello hello-migrate hello-worker
+  /opt/personal-hub/bin/compose-schema
+  docker compose ps --format 'table {{.Service}}\t{{.Status}}'"

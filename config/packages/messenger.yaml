@@ -1,0 +1,27 @@
+# Events: recorded in the outbox (Doctrine, same connection, so in the change's transaction),
+# then sent by the worker to the `events` topic exchange as plain CloudEvents JSON.
+framework:
+    messenger:
+        failure_transport: failed
+        transports:
+            outbox:
+                dsn: 'doctrine://default?queue_name=outbox&table_name=messenger_messages&auto_setup=false'
+                serializer: Tkotosz\CloudEventsOutbox\Messenger\CloudEventSerializer
+                retry_strategy: { max_retries: 5, delay: 1000, multiplier: 3 }
+            events:
+                dsn: '%env(MESSAGE_BROKER_DSN)%'
+                serializer: Tkotosz\CloudEventsOutbox\Messenger\CloudEventSerializer
+                options:
+                    exchange: { name: events, type: topic }
+                    queues: []
+                    # The broker user may use only `events` and names starting with `files.`
+                    # (the platform's bin/add-service), so Messenger's delay exchange and queues
+                    # get the service's prefix instead of the shared defaults.
+                    delay:
+                        exchange_name: files.delays
+                        queue_name_pattern: 'files.delay_%%exchange_name%%_%%routing_key%%_%%delay%%'
+            failed:
+                dsn: 'doctrine://default?queue_name=failed&table_name=messenger_messages&auto_setup=false'
+                serializer: Tkotosz\CloudEventsOutbox\Messenger\CloudEventSerializer
+        routing:
+            Tkotosz\CloudEventsOutbox\Messenger\CloudEventMessage: outbox

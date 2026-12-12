@@ -1,0 +1,10 @@
+{
+	auto_https off
+	admin off
+	frankenphp
+}
+
+:8080 {
+	root * /app/public
+	php_server
+}

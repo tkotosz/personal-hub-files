@@ -1,0 +1,94 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@shareable"])
+
+"Point in time, UTC, ISO 8601."
+scalar DateTime
+
+"A file in the platform's files (in the owner's Google Drive, or the local stand-in). The bytes are read and written through the files service's HTTP API, not GraphQL."
+type File @key(fields: "id") {
+  id: ID!
+  "`<folder>/<rest>`."
+  path: String!
+  "The first segment of the path: the service's own folder or a shared one."
+  folder: String!
+  "The last segment of the path."
+  name: String!
+  "In bytes."
+  size: Float!
+  mediaType: String!
+  sha256: String!
+  createdAt: DateTime!
+  "When the content was last replaced, or the file moved."
+  updatedAt: DateTime!
+  "Soft delete: set when deleted; the file is purged 30 days later."
+  deletedAt: DateTime
+}
+
+type FileConnection {
+  nodes: [File!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type PageInfo @shareable {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type UserError @shareable {
+  path: [String!]
+  code: String!
+  message: String!
+}
+
+"A folder that has files: a service's own folder or a shared one."
+type Folder {
+  name: String!
+  fileCount: Int!
+  "In bytes."
+  size: Float!
+}
+
+"The connection to the owner's Google Drive (only when the service stores in Drive)."
+type DriveConnection {
+  "Where the files service keeps the bytes: `google-drive` or `local-disk`."
+  storage: String!
+  connected: Boolean!
+  "The Google account's email address."
+  account: String
+  connectedAt: DateTime
+  "The last error talking to Google, if the latest call failed."
+  lastError: String
+}
+
+type FilePayload {
+  file: File
+  userErrors: [UserError!]!
+}
+
+type DriveConnectionPayload {
+  drive: DriveConnection
+  userErrors: [UserError!]!
+}
+
+type Query {
+  "Newest first. Deleted files are left out. `prefix` limits to paths starting with it."
+  files(folder: String, prefix: String, first: Int = 20, after: String): FileConnection!
+  file(id: ID!): File
+  fileByPath(path: String!): File
+  "Folders with files, by name."
+  folders: [Folder!]!
+  "Soft-deleted files, most recently created first; restorable for 30 days, then purged."
+  deletedFiles(first: Int = 20, after: String): FileConnection!
+  drive: DriveConnection!
+}
+
+type Mutation {
+  "Soft delete (restorable for 30 days)."
+  deleteFile(id: ID!): FilePayload!
+  "Undo a delete, when no other file took the path meanwhile."
+  restoreFile(id: ID!): FilePayload!
+  "Owner only: connects Google Drive with the code from Google's consent screen (scope drive.file, offline access, PKCE)."
+  connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveConnectionPayload!
+  "Owner only: forgets the Google Drive connection (the files stay in Drive)."
+  disconnectGoogleDrive: DriveConnectionPayload!
+}

@@ -1,0 +1,97 @@
+# files' containers. They join the platform's network (personal-hub must be running), where
+# the gateways reach `files:8080`, services call its HTTP API, and the collector reads its logs
+# and metrics. The platform's var/access/ (PLATFORM_DIR) holds the folder grants.
+name: personal-hub-files
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-environment: &environment
+  APP_SECRET: ${APP_SECRET}
+  # From the platform's bin/add-service (written into .env); SERVICE_TOKEN_SECRET because
+  # files checks identity tokens (`bin/add-service files .env --checks-tokens`).
+  DATABASE_URL: ${DATABASE_URL}
+  MESSAGE_BROKER_DSN: ${MESSAGE_BROKER_URL}/events
+  MESSAGE_BROKER_HOST: message-broker
+  SERVICE_TOKEN_SECRET: ${SERVICE_TOKEN_SECRET}
+  # google-drive (production) or local-disk (the local stand-in).
+  FILES_STORAGE: ${FILES_STORAGE:-local-disk}
+  FILES_ENCRYPTION_KEY: ${FILES_ENCRYPTION_KEY}
+  FILES_DRIVE_ROOT: ${FILES_DRIVE_ROOT:-personal-hub}
+  GOOGLE_DRIVE_CLIENT_ID: ${GOOGLE_DRIVE_CLIENT_ID:-}
+  GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
+  OTEL_PHP_AUTOLOAD_ENABLED: "true"
+  OTEL_SERVICE_NAME: files
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/json
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://telemetry-collector:4318
+  OTEL_PROPAGATORS: tracecontext
+
+x-volumes: &volumes
+  # The local stand-in's bytes (unused with google-drive).
+  - files-data:/data/files
+  # Upload spool and the read cache: anything here may be deleted at any time.
+  - files-cache:/cache
+  # The folder grants, written by the platform's bin/compose-schema.
+  - ${PLATFORM_DIR:-../personal-hub}/var/access:/access:ro
+
+services:
+  # Runs the migrations and declares the events exchange, then exits; files starts after it.
+  files-migrate:
+    build: { context: ., target: prod }
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}files:${IMAGE_TAG:-latest}
+    command: sh -c 'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration && bin/console messenger:setup-transports events'
+    environment: *environment
+    healthcheck: { disable: true }
+    logging: *logging
+
+  files:
+    restart: unless-stopped
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}files:${IMAGE_TAG:-latest}
+    environment:
+      <<: *environment
+      FILES_DATA_DIR: /data/files
+    volumes: *volumes
+    labels:
+      # Its GraphQL endpoint, for the platform's bin/compose-schema.
+      personal-hub.subgraph: files
+      personal-hub.subgraph.admin: http://files:8080/graphql/admin
+      # Its /metrics port, for the platform's collector.
+      personal-hub.metrics: "8080"
+      # The file route: the owner's requests from the admin app, after login-check.
+      traefik.enable: "true"
+      traefik.http.routers.files.rule: Host(`${ADMIN_HOST:-admin.localhost}`) && (PathPrefix(`/files/`) || PathPrefix(`/ids/`))
+      traefik.http.routers.files.priority: "100"
+      traefik.http.routers.files.middlewares: login-check@docker
+      traefik.http.services.files.loadbalancer.server.port: "8080"
+    depends_on:
+      files-migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  # Sends outbox events to the broker and runs the scheduled purge.
+  files-worker:
+    restart: unless-stopped
+    image: ${IMAGE_NAME_PREFIX:-personal-hub/}files:${IMAGE_TAG:-latest}
+    command: bin/console messenger:consume outbox scheduler_default --no-interaction
+    environment:
+      <<: *environment
+      FILES_DATA_DIR: /data/files
+      # A long-running worker exports each span as it ends (batches would wait for the next one).
+      OTEL_PHP_TRACES_PROCESSOR: simple
+    volumes: *volumes
+    healthcheck: { disable: true }
+    depends_on:
+      files-migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+volumes:
+  files-data:
+  files-cache:
+
+networks:
+  default:
+    name: personal-hub_default
+    external: true

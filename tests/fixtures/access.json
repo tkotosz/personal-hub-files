@@ -1,0 +1,7 @@
+{
+  "services": {
+    "wornways": { "read": ["activities"], "write": [] },
+    "activities": { "read": [], "write": ["activities"] },
+    "shares": { "read": ["*"], "write": [] }
+  }
+}

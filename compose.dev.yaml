@@ -1,0 +1,61 @@
+# Standalone checks, without the platform (make test, make lint, make serve): its own Compose
+# project, a PostgreSQL of its own, and the dev image with the source mounted. Ports 58100-58199.
+name: personal-hub-files-dev
+
+x-environment: &environment
+  APP_SECRET: dev-secret-not-for-production
+  DATABASE_URL: postgresql://files:files@database:5432/files?serverVersion=18&charset=utf8
+  # Not reached: events stay in the outbox table here.
+  MESSAGE_BROKER_DSN: amqp://guest:guest@message-broker:5672/%2f/events
+  MESSAGE_BROKER_HOST: message-broker
+  SERVICE_TOKEN_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
+  FILES_ENCRYPTION_KEY: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+  FILES_STORAGE: local-disk
+  FILES_DATA_DIR: /tmp/files-data
+  FILES_CACHE_DIR: /tmp/files-cache
+  FILES_SPOOL_DIR: /tmp/files-cache/spool
+  FILES_ACCESS_FILE: /app/tests/fixtures/access.json
+  COMPOSER_HOME: /tmp/composer
+  OTEL_PHP_AUTOLOAD_ENABLED: "false"
+
+services:
+  database:
+    image: postgres:18.7-alpine
+    environment: { POSTGRES_USER: files, POSTGRES_PASSWORD: files, POSTGRES_DB: files }
+    ports: ["127.0.0.1:58101:5432"]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U files
+      interval: 2s
+      retries: 30
+
+  # Tests and static analysis against the mounted source.
+  files-dev:
+    build: { context: ., target: dev }
+    image: personal-hub/files-dev
+    user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    environment:
+      <<: *environment
+      APP_ENV: test
+    volumes:
+      - .:/app
+    depends_on:
+      database: { condition: service_healthy }
+    profiles: [tools]
+
+  # The service on http://127.0.0.1:58100 (local-disk storage), for trying the HTTP API by hand
+  # or from another repository's tests (the Flysystem adapter).
+  files-serve:
+    image: personal-hub/files-dev
+    user: ${HOST_UID:-1000}:${HOST_GID:-1000}
+    command: sh -c 'bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration -q && frankenphp php-server --root public --listen :8080'
+    environment:
+      <<: *environment
+      APP_ENV: dev
+      XDG_CONFIG_HOME: /tmp/caddy-config
+      XDG_DATA_HOME: /tmp/caddy-data
+    volumes:
+      - .:/app
+    ports: ["127.0.0.1:58100:8080"]
+    depends_on:
+      database: { condition: service_healthy }
+    profiles: [serve]

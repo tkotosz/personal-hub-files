@@ -1,0 +1,5 @@
+# DBAL only: plain SQL, no ORM.
+doctrine:
+    dbal:
+        url: '%env(DATABASE_URL)%'
+        server_version: '18'

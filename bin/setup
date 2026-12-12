@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# Local setup: creates .env with an app secret and an encryption key, then files' database,
+# broker user and the token secret (personal-hub's bin/add-service with --checks-tokens). Needs
+# personal-hub beside this repository, running. Safe to run again: an existing .env is kept.
+set -eu
+cd "$(dirname "$0")/.."
+platform=${PLATFORM_DIR:-../personal-hub}
+if [ ! -f "$platform/bin/add-service" ]; then
+  echo "personal-hub not found at $platform (set PLATFORM_DIR)." >&2; exit 1
+fi
+if [ -f .env ]; then exit 0; fi
+
+sed \
+  -e "s|^APP_SECRET=.*|APP_SECRET=$(openssl rand -hex 24)|" \
+  -e "s|^FILES_ENCRYPTION_KEY=.*|FILES_ENCRYPTION_KEY=$(openssl rand -base64 32)|" \
+  .env.example > .env
+"$platform/bin/add-service" files "$PWD/.env" --checks-tokens

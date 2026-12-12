@@ -1,0 +1,12 @@
+# One JSON object per line on the container output; LogContext adds service, correlationId and traceId.
+monolog:
+    handlers:
+        main:
+            type: stream
+            path: 'php://stderr'
+            level: '%env(default:default_log_level:LOG_LEVEL)%'
+            formatter: monolog.formatter.json
+            channels: ['!event', '!doctrine', '!messenger']
+
+parameters:
+    default_log_level: info

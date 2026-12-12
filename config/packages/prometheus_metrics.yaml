@@ -1,0 +1,12 @@
+# Request metrics by route (the bundle) plus this service's gauges (OperationsController).
+artprima_prometheus_metrics:
+    namespace: files
+    storage:
+        type: apcu
+    ignored_routes: ['app_http_operations_metrics', 'app_http_operations_health']
+    disable_default_promphp_metrics: true
+
+when@test:
+    artprima_prometheus_metrics:
+        storage:
+            type: in_memory

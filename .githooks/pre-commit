@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# Blocks commits that contain secrets. Enabled by bin/setup (git config core.hooksPath .githooks).
+# Both the working tree and the repository's git folder are mounted at their own paths, so a
+# git worktree (whose .git file points into the main repository) is scanned too. If git cannot
+# read the repository inside the container, the commit is refused instead of passing unscanned.
+set -eu
+top=$(git rev-parse --show-toplevel)
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+# `git commit -a` and `git commit <paths>` stage into a temporary index named by GIT_INDEX_FILE.
+index=${GIT_INDEX_FILE:-$(git rev-parse --path-format=absolute --git-path index)}
+case $index in /*) ;; *) index="$top/$index" ;; esac
+exec docker run --rm -v "$top:$top" -v "$common:$common" -w "$top" -e GIT_INDEX_FILE="$index" -e GIT_CONFIG_COUNT=1 \
+  -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' --entrypoint sh \
+  zricethezav/gitleaks:v8.30.1 -c '
+    git rev-parse --git-dir >/dev/null || { echo "gitleaks: cannot read the repository; commit refused" >&2; exit 1; }
+    exec gitleaks git --staged --redact --no-banner --config "$1/.gitleaks.toml" "$1"' sh "$top"

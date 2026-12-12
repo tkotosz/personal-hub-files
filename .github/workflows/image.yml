@@ -1,0 +1,42 @@
+# Builds hello's image on every push to main and pushes it to Docker Hub as
+# tkotosz/personal-hub-hello:<commit> (and :latest). bin/deploy waits for it.
+#
+# Setup: a Docker Hub access token with Read & Write permission, saved as the repository
+# secret DOCKERHUB_TOKEN.
+
+name: Image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: tkotosz
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: prod
+          platforms: linux/amd64
+          push: true
+          tags: |
+            tkotosz/personal-hub-hello:${{ github.sha }}
+            tkotosz/personal-hub-hello:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
