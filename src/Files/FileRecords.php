@@ -172,7 +172,12 @@ final class FileRecords
         ];
     }
 
-    /** The file as the HTTP API answers it (contract/files.md). */
+    /**
+     * The file as the HTTP API answers it (contract/files.md).
+     *
+     * @param array<string, mixed> $file
+     * @return array<string, mixed>
+     */
     public static function json(array $file): array
     {
         return [
