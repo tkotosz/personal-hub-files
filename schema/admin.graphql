@@ -51,7 +51,7 @@ type Folder {
 }
 
 "The connection to the owner's Google Drive (only when the service stores in Drive)."
-type DriveConnection {
+type DriveStatus {
   "Where the files service keeps the bytes: `google-drive` or `local-disk`."
   storage: String!
   connected: Boolean!
@@ -100,8 +100,8 @@ type ScanDrivePayload {
   userErrors: [UserError!]!
 }
 
-type DriveConnectionPayload {
-  drive: DriveConnection
+type DriveStatusPayload {
+  drive: DriveStatus
   userErrors: [UserError!]!
 }
 
@@ -114,7 +114,7 @@ type Query {
   folders: [Folder!]!
   "Soft-deleted files, most recently created first; restorable for 30 days, then purged."
   deletedFiles(first: Int = 20, after: String): FileConnection!
-  drive: DriveConnection!
+  drive: DriveStatus!
 }
 
 type Mutation {
@@ -127,7 +127,7 @@ type Mutation {
   "Owner only: scans the hub's Drive folder now for what was changed there by hand (the worker does it every hour): new files registered, moved ones moved, trashed or removed ones deleted, ones taken out of Drive's trash restored. Nothing for the local stand-in."
   scanDrive: ScanDrivePayload!
   "Owner only: connects Google Drive with the code from Google's consent screen (full Drive access, scope `drive`; offline access, PKCE). Refused (GOOGLE_REFUSED) when Google granted less."
-  connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveConnectionPayload!
+  connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveStatusPayload!
   "Owner only: forgets the Google Drive connection (the files stay in Drive)."
-  disconnectGoogleDrive: DriveConnectionPayload!
+  disconnectGoogleDrive: DriveStatusPayload!
 }
