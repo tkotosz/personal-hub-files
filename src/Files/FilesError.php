@@ -9,7 +9,8 @@ final class FilesError extends \RuntimeException
 {
     private const STATUS = [
         'invalid_path' => 400, 'unauthenticated' => 401, 'forbidden' => 403, 'not_found' => 404,
-        'conflict' => 409, 'precondition_failed' => 412, 'too_large' => 413, 'range' => 416,
+        'conflict' => 409, 'folder_has_foreign_files' => 409, 'not_supported' => 409,
+        'precondition_failed' => 412, 'too_large' => 413, 'range' => 416,
     ];
 
     private function __construct(public readonly string $errorCode, string $message)
@@ -45,6 +46,17 @@ final class FilesError extends \RuntimeException
     public static function conflict(string $message): self
     {
         return new self('conflict', $message);
+    }
+
+    /** The directory's Drive folder holds files the owner added by hand, which the hub may not touch. */
+    public static function folderHasForeignFiles(string $message): self
+    {
+        return new self('folder_has_foreign_files', $message);
+    }
+
+    public static function notSupported(string $message): self
+    {
+        return new self('not_supported', $message);
     }
 
     public static function preconditionFailed(string $message): self

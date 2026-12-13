@@ -6,6 +6,8 @@ namespace App\Files;
 
 use App\Access\AccessRules;
 use App\Access\Caller;
+use App\Storage\CannotAdopt;
+use App\Storage\FolderHasForeignFiles;
 use App\Storage\Storage;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Uid\Uuid;
@@ -104,7 +106,7 @@ final class Files
         if ($this->records->findByPath($path) !== null) {
             throw FilesError::conflict(sprintf('Another file is at "%s" now.', $path->value));
         }
-        $this->storage->untrash((string) $file['storageRef']);
+        $this->storage->untrash((string) $file['storageRef'], $path);
         $this->db->transactional(function (Connection $db) use ($id, $path): void {
             $db->executeStatement('UPDATE files SET deleted_at = NULL, updated_at = now() WHERE id = ?', [$id]);
             $this->events->record('files.file.restored', $id, ['id' => $id, 'path' => $path->value]);
@@ -188,18 +190,80 @@ final class Files
         return true;
     }
 
-    /** Soft-deletes every file in the directory and forgets the directory and those below it. */
+    /**
+     * Soft-deletes every file in the directory and forgets the directory and those below it.
+     * The storage's folder (Drive) goes to the trash first: when it holds files the owner added
+     * by hand, Drive refuses, and nothing is deleted.
+     */
     public function deleteDirectory(Caller $caller, Path $path): void
     {
         $this->mayWrite($caller, $path);
         if (!$this->records->directoryExists($path)) {
             throw FilesError::notFound(sprintf('Directory "%s"', $path->value));
         }
+        try {
+            $this->storage->trashDirectory($path);
+        } catch (FolderHasForeignFiles $e) {
+            throw FilesError::folderHasForeignFiles($e->getMessage());
+        }
         $rows = $this->db->fetchAllAssociative('SELECT * FROM files WHERE deleted_at IS NULL AND starts_with(path, ?)', [$path->value . '/']);
         foreach ($rows as $row) {
             $this->softDelete(FileRecords::file($row));
         }
         $this->db->executeStatement('DELETE FROM directories WHERE path = ? OR starts_with(path, ?)', [$path->value, $path->value . '/']);
+    }
+
+    /**
+     * "Add from Drive": records files the owner picked in Google Drive (the picker gave the
+     * service access to them) in a directory of the hub, each with its Drive name. A file that
+     * cannot be added is reported, the others still are.
+     *
+     * @param list<string> $driveIds
+     * @return list<array{file: ?array<string, mixed>, driveId: string, error: ?FilesError}>
+     */
+    public function addFromDrive(Caller $caller, array $driveIds, Path $directory): array
+    {
+        if (!$caller->isOwner()) {
+            throw FilesError::forbidden($directory->folder());
+        }
+        $this->mayWrite($caller, $directory);
+        $results = [];
+        foreach ($driveIds as $driveId) {
+            try {
+                $results[] = ['file' => $this->addOneFromDrive($directory, $driveId), 'driveId' => $driveId, 'error' => null];
+            } catch (FilesError $error) {
+                $results[] = ['file' => null, 'driveId' => $driveId, 'error' => $error];
+            }
+        }
+
+        return $results;
+    }
+
+    /** @return array<string, mixed> */
+    private function addOneFromDrive(Path $directory, string $driveId): array
+    {
+        if ($this->db->fetchOne('SELECT id FROM files WHERE storage_ref = ? AND deleted_at IS NULL', [$driveId]) !== false) {
+            throw FilesError::conflict('This Drive file is in the hub already.');
+        }
+        try {
+            $foreign = $this->storage->describeForeign($driveId);
+        } catch (CannotAdopt $e) {
+            throw FilesError::notSupported($e->getMessage());
+        }
+        $name = trim(str_replace(['/', '\\'], '-', $foreign->name));
+        $path = Path::parseFile($directory->value . '/' . $name) ?? throw FilesError::invalidPath($directory->value . '/' . $name);
+        $this->makeRoom($path, false);
+        $ref = $this->storage->adopt($driveId, $path);
+        $id = Uuid::v7()->toRfc4122();
+        $this->db->transactional(function (Connection $db) use ($id, $ref, $foreign, $path): void {
+            $db->executeStatement(
+                'INSERT INTO files (id, path, folder, size, media_type, sha256, storage_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())',
+                [$id, $path->value, $path->folder(), $foreign->size, $foreign->mediaType, $foreign->sha256, $ref],
+            );
+            $this->events->record('files.file.created', $id, ['id' => $id, 'path' => $path->value]);
+        });
+
+        return $this->found($id);
     }
 
     public function mayRead(Caller $caller, Path $path): void

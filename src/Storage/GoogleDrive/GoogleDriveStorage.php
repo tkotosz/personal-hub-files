@@ -6,6 +6,9 @@ namespace App\Storage\GoogleDrive;
 
 use App\Files\Path;
 use App\Storage\ByteRange;
+use App\Storage\CannotAdopt;
+use App\Storage\FolderHasForeignFiles;
+use App\Storage\ForeignObject;
 use App\Storage\Storage;
 use Doctrine\DBAL\Connection;
 
@@ -45,9 +48,78 @@ final class GoogleDriveStorage implements Storage
         $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['trashed' => true]);
     }
 
-    public function untrash(string $ref): void
+    /**
+     * Its folder may have been trashed with its directory meanwhile (or never mapped again
+     * since): the file comes back into the folder its path has now, created when missing.
+     */
+    public function untrash(string $ref, Path $path): void
     {
-        $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['trashed' => false]);
+        $folder = $this->folderId($path->parent());
+        $parents = $this->parents($ref);
+        $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['trashed' => false], in_array($folder, $parents, true) ? [] : array_filter([
+            'addParents' => $folder,
+            'removeParents' => implode(',', $parents),
+        ]));
+    }
+
+    public function trashDirectory(Path $directory): void
+    {
+        $folder = $this->db->fetchOne('SELECT drive_id FROM drive_folders WHERE path = ?', [$directory->value]);
+        if (!is_string($folder)) {
+            return; // never created in Drive: nothing to trash
+        }
+        try {
+            $this->drive->call('PATCH', '/files/' . rawurlencode($folder), ['trashed' => true]);
+        } catch (DriveApiError $e) {
+            // Drive: "The user has not granted the app … write access to the child file …"
+            if ($e->status === 403 && str_contains($e->body, 'child file')) {
+                throw new FolderHasForeignFiles($directory);
+            }
+            throw $e;
+        }
+        // Folders made later for these paths are new ones; the trashed ones stay with their files.
+        $this->db->executeStatement('DELETE FROM drive_folders WHERE path = ? OR starts_with(path, ?)', [$directory->value, $directory->value . '/']);
+    }
+
+    public function describeForeign(string $ref): ForeignObject
+    {
+        $file = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => 'id,name,mimeType,size,sha256Checksum,trashed']);
+        $mediaType = is_string($file['mimeType'] ?? null) ? $file['mimeType'] : 'application/octet-stream';
+        if (str_starts_with($mediaType, 'application/vnd.google-apps.')) {
+            throw new CannotAdopt(sprintf('"%s" is a Google Docs, Sheets or other Google file: it has no file to keep (download it as a file in Drive first).', is_string($file['name'] ?? null) ? $file['name'] : $ref));
+        }
+        if (($file['trashed'] ?? false) === true) {
+            throw new CannotAdopt('The file is in the Drive trash.');
+        }
+        $sha256 = $file['sha256Checksum'] ?? null;
+        $size = $file['size'] ?? null;
+        if (!is_string($sha256) || !is_numeric($size)) {
+            throw new CannotAdopt('Google Drive gave no size or checksum for the file.');
+        }
+
+        return new ForeignObject($ref, is_string($file['name'] ?? null) ? $file['name'] : $ref, (int) $size, $mediaType, $sha256);
+    }
+
+    public function adopt(string $ref, Path $path): string
+    {
+        $folder = $this->folderId($path->parent());
+        $parents = $this->parents($ref);
+        if (in_array($folder, $parents, true)) {
+            return $ref;
+        }
+        try {
+            $this->drive->call('PATCH', '/files/' . rawurlencode($ref), [], array_filter([
+                'addParents' => $folder,
+                'removeParents' => implode(',', $parents),
+            ]));
+        } catch (DriveApiError $e) {
+            if ($e->status !== 403) {
+                throw $e;
+            }
+            // The owner's own folder does not let the service move it: it stays where it is.
+        }
+
+        return $ref;
     }
 
     public function delete(string $ref): void
@@ -57,14 +129,20 @@ final class GoogleDriveStorage implements Storage
 
     public function move(string $ref, Path $to): string
     {
-        $current = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => 'parents']);
-        $parents = is_array($current['parents'] ?? null) ? implode(',', array_filter($current['parents'], 'is_string')) : '';
         $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['name' => $to->name()], array_filter([
             'addParents' => $this->folderId($to->parent()),
-            'removeParents' => $parents,
+            'removeParents' => implode(',', $this->parents($ref)),
         ]));
 
         return $ref;
+    }
+
+    /** @return list<string> the Drive ids of the object's parent folders */
+    private function parents(string $ref): array
+    {
+        $current = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => 'parents']);
+
+        return is_array($current['parents'] ?? null) ? array_values(array_filter($current['parents'], 'is_string')) : [];
     }
 
     public function copy(string $ref, Path $to): string

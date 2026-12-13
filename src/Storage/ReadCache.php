@@ -59,9 +59,24 @@ final class ReadCache implements Storage
         $this->storage->trash($ref);
     }
 
-    public function untrash(string $ref): void
+    public function untrash(string $ref, Path $path): void
     {
-        $this->storage->untrash($ref);
+        $this->storage->untrash($ref, $path);
+    }
+
+    public function trashDirectory(Path $directory): void
+    {
+        $this->storage->trashDirectory($directory);
+    }
+
+    public function describeForeign(string $ref): ForeignObject
+    {
+        return $this->storage->describeForeign($ref);
+    }
+
+    public function adopt(string $ref, Path $path): string
+    {
+        return $this->storage->adopt($ref, $path);
     }
 
     public function delete(string $ref): void

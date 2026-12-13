@@ -65,6 +65,31 @@ type FilePayload {
   userErrors: [UserError!]!
 }
 
+type DeleteDirectoryPayload {
+  "The directory deleted, or null when it was refused."
+  path: String
+  userErrors: [UserError!]!
+}
+
+"Owner only, Google Drive storage only: what Google's file picker in the admin app needs."
+type DrivePicker {
+  "A short-lived access token (scope drive.file) for the picker; the refresh token stays in the service."
+  accessToken: String!
+  expiresAt: DateTime!
+}
+
+"One file picked in Drive: added, or why not."
+type AddedFromDrive {
+  driveFileId: ID!
+  file: File
+  userErrors: [UserError!]!
+}
+
+type AddFromDrivePayload {
+  added: [AddedFromDrive!]!
+  userErrors: [UserError!]!
+}
+
 type DriveConnectionPayload {
   drive: DriveConnection
   userErrors: [UserError!]!
@@ -80,6 +105,8 @@ type Query {
   "Soft-deleted files, most recently created first; restorable for 30 days, then purged."
   deletedFiles(first: Int = 20, after: String): FileConnection!
   drive: DriveConnection!
+  "Owner only: for Google's file picker (\"Add from Drive\"); null unless the files are in a connected Google Drive."
+  drivePicker: DrivePicker
 }
 
 type Mutation {
@@ -87,6 +114,10 @@ type Mutation {
   deleteFile(id: ID!): FilePayload!
   "Undo a delete, when no other file took the path meanwhile."
   restoreFile(id: ID!): FilePayload!
+  "Soft-deletes every file in a directory (restorable one by one) and forgets the directory. Refused (FOLDER_HAS_FOREIGN_FILES) when its Drive folder holds files added in Drive by hand."
+  deleteDirectory(path: String!): DeleteDirectoryPayload!
+  "Owner only: records files picked in Google Drive (Google's file picker gave the service access to them) in a directory of the hub, each under its Drive name; moves them into the hub's folder in Drive where Drive allows, otherwise they stay where they are."
+  addFromDrive(driveFileIds: [ID!]!, directory: String!): AddFromDrivePayload!
   "Owner only: connects Google Drive with the code from Google's consent screen (scope drive.file, offline access, PKCE)."
   connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveConnectionPayload!
   "Owner only: forgets the Google Drive connection (the files stay in Drive)."

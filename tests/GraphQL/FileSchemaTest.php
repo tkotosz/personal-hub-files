@@ -120,4 +120,23 @@ final class FileSchemaTest extends KernelTestCase
         $refused = $this->query(Caller::service('wornways'), 'mutation { connectGoogleDrive(code: "c", redirectUri: "r", codeVerifier: "v") { userErrors { code } } }');
         self::assertSame([['code' => 'FORBIDDEN']], $refused['data']['connectGoogleDrive']['userErrors']);
     }
+
+    public function testOnTheLocalDiskThereIsNoDriveToAddFromAndNoPicker(): void
+    {
+        $result = $this->query(Caller::owner(), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "owner-notes") { added { file { id } userErrors { code message } } userErrors { code } } }');
+        self::assertSame('NOT_SUPPORTED', $result['data']['addFromDrive']['added'][0]['userErrors'][0]['code']);
+        self::assertNull($this->query(Caller::owner(), '{ drivePicker { accessToken } }')['data']['drivePicker']);
+        $denied = $this->query(Caller::service('wornways'), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "wornways") { added { driveFileId } userErrors { code } } }');
+        self::assertSame('FORBIDDEN', $denied['data']['addFromDrive']['userErrors'][0]['code']);
+    }
+
+    public function testDeletingADirectoryOnTheLocalDisk(): void
+    {
+        $id = $this->put(Caller::owner(), 'zz-dir/sub/one.txt', 'one');
+        $result = $this->query(Caller::owner(), 'mutation { deleteDirectory(path: "zz-dir/sub") { path userErrors { code } } }');
+        self::assertSame(['path' => 'zz-dir/sub', 'userErrors' => []], $result['data']['deleteDirectory']);
+        self::assertNotNull($this->db->fetchOne('SELECT deleted_at FROM files WHERE id = ?', [$id]));
+        $missing = $this->query(Caller::owner(), 'mutation { deleteDirectory(path: "zz-dir/sub") { path userErrors { code } } }');
+        self::assertSame('NOT_FOUND', $missing['data']['deleteDirectory']['userErrors'][0]['code']);
+    }
 }

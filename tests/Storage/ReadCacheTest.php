@@ -83,8 +83,22 @@ final class CountingStorage implements Storage
     {
     }
 
-    public function untrash(string $ref): void
+    public function untrash(string $ref, Path $path): void
     {
+    }
+
+    public function trashDirectory(Path $directory): void
+    {
+    }
+
+    public function describeForeign(string $ref): \App\Storage\ForeignObject
+    {
+        return $this->inner->describeForeign($ref);
+    }
+
+    public function adopt(string $ref, Path $path): string
+    {
+        return $this->inner->adopt($ref, $path);
     }
 
     public function delete(string $ref): void

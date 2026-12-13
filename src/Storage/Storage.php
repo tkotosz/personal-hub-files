@@ -30,7 +30,31 @@ interface Storage
 
     public function trash(string $ref): void;
 
-    public function untrash(string $ref): void;
+    /** Takes an object out of the trash, back in the folder of `$path` (as it is now). */
+    public function untrash(string $ref, Path $path): void;
+
+    /**
+     * Trashes a directory's own folder, where the storage keeps folders (Drive), so the owner
+     * does not see empty folders left behind; nothing for a storage without folders.
+     *
+     * @throws FolderHasForeignFiles
+     */
+    public function trashDirectory(Path $directory): void;
+
+    /**
+     * What the storage knows about an object it holds but the service did not create: a file
+     * the owner picked in Google Drive ("Add from Drive").
+     *
+     * @throws CannotAdopt
+     */
+    public function describeForeign(string $ref): ForeignObject;
+
+    /**
+     * Takes over such an object for `$path`: puts it into the path's folder where the storage
+     * allows (in Drive, only when the owner's own folder lets the service move it; otherwise it
+     * stays where the owner keeps it). Returns the object's reference.
+     */
+    public function adopt(string $ref, Path $path): string;
 
     /** Removes an object for good. */
     public function delete(string $ref): void;

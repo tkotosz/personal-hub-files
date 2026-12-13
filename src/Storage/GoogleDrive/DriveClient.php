@@ -74,7 +74,8 @@ final class DriveClient
             return [];
         }
         if ($status >= 300) {
-            throw new \RuntimeException(sprintf('Google Drive: %s %s answered %d: %s', $method, $path, $status, mb_substr($response->getContent(false), 0, 300)));
+            $body = $response->getContent(false);
+            throw new DriveApiError($status, $body, sprintf('Google Drive: %s %s answered %d: %s', $method, $path, $status, mb_substr($body, 0, 300)));
         }
 
         return $response->toArray();
@@ -147,6 +148,17 @@ final class DriveClient
         }
 
         return StreamWrapper::createResource($response, $this->http);
+    }
+
+    /**
+     * A short-lived access token (scope drive.file) for the owner's browser, which Google's file
+     * picker needs to show the owner's Drive; the refresh token never leaves the service.
+     *
+     * @return array{accessToken: string, expiresAt: int} expiry as a Unix time
+     */
+    public function pickerToken(): array
+    {
+        return ['accessToken' => $this->accessToken(), 'expiresAt' => $this->expiresAt];
     }
 
     private function accessToken(): string

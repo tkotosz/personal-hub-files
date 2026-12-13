@@ -48,8 +48,11 @@ final class FileSchema
             'Query.fileByPath' => fn ($root, array $args): ?array => $this->visible($who(), ($path = Path::parseFile((string) $args['path'])) === null ? null : $this->records->findByPath($path)),
             'Query.folders' => fn (): array => $this->records->folders($this->access->readableFolders($who())),
             'Query.drive' => fn (): array => $this->driveStatus($who()),
+            'Query.drivePicker' => fn (): ?array => $this->picker($who()),
             'Mutation.deleteFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->deleteById($who(), (string) $args['id']), ['id']),
             'Mutation.restoreFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->restore($who(), (string) $args['id']), ['id']),
+            'Mutation.deleteDirectory' => fn ($root, array $args): array => $this->deleteDirectory($who(), (string) $args['path']),
+            'Mutation.addFromDrive' => fn ($root, array $args): array => $this->addFromDrive($who(), array_values(array_map('strval', (array) $args['driveFileIds'])), (string) $args['directory']),
             'Mutation.connectGoogleDrive' => fn ($root, array $args): array => $this->connect($who(), (string) $args['code'], (string) $args['redirectUri'], (string) $args['codeVerifier']),
             'Mutation.disconnectGoogleDrive' => fn (): array => $this->disconnect($who()),
         ], [
@@ -91,6 +94,61 @@ final class FileSchema
         }
 
         return ['storage' => $this->storageName, ...$this->drive->status()];
+    }
+
+    /** @return ?array{accessToken: string, expiresAt: string} */
+    private function picker(Caller $caller): ?array
+    {
+        if (!$caller->isOwner()) {
+            throw new GraphQLUserError('Only the owner uses the Drive picker.');
+        }
+        if ($this->storageName !== 'google-drive' || !$this->driveClient->isConnected()) {
+            return null;
+        }
+        $token = $this->driveClient->pickerToken();
+
+        return ['accessToken' => $token['accessToken'], 'expiresAt' => gmdate('Y-m-d\TH:i:s\Z', $token['expiresAt'])];
+    }
+
+    /** @return array{path: ?string, userErrors: list<array<string, mixed>>} */
+    private function deleteDirectory(Caller $caller, string $path): array
+    {
+        try {
+            $directory = Path::parse($path) ?? throw FilesError::invalidPath($path);
+            $this->files->deleteDirectory($caller, $directory);
+
+            return ['path' => $directory->value, 'userErrors' => []];
+        } catch (FilesError $error) {
+            return ['path' => null, 'userErrors' => [self::userError($error, ['path'])]];
+        }
+    }
+
+    /**
+     * @param list<string> $driveIds
+     * @return array{added: list<array<string, mixed>>, userErrors: list<array<string, mixed>>}
+     */
+    private function addFromDrive(Caller $caller, array $driveIds, string $directory): array
+    {
+        try {
+            $results = $this->files->addFromDrive($caller, $driveIds, Path::parse($directory) ?? throw FilesError::invalidPath($directory));
+        } catch (FilesError $error) {
+            return ['added' => [], 'userErrors' => [self::userError($error, ['directory'])]];
+        }
+
+        return ['added' => array_map(static fn (array $result): array => [
+            'driveFileId' => $result['driveId'],
+            'file' => $result['file'],
+            'userErrors' => $result['error'] === null ? [] : [self::userError($result['error'], ['driveFileIds'])],
+        ], $results), 'userErrors' => []];
+    }
+
+    /**
+     * @param list<string> $path
+     * @return array{path: list<string>, code: string, message: string}
+     */
+    private static function userError(FilesError $error, array $path): array
+    {
+        return ['path' => $path, 'code' => strtoupper($error->errorCode), 'message' => $error->getMessage()];
     }
 
     /** @return array<string, mixed> */

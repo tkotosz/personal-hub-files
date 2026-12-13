@@ -41,21 +41,23 @@ final class GoogleDriveStorageTest extends KernelTestCase
             $content = random_bytes(20 * 1024 * 1024 + 123);
             file_put_contents($local, $content);
             $sha = hash('sha256', $content);
-            $ref = $storage->put(Path::parseFile('test/videos/a.bin') ?? throw new \LogicException(), $local, 'application/octet-stream', null);
+            $video = Path::parseFile('test/videos/a.bin') ?? throw new \LogicException();
+            $moved = Path::parseFile('test/moved/b.bin') ?? throw new \LogicException();
+            $ref = $storage->put($video, $local, 'application/octet-stream', null);
             self::assertSame($sha, hash('sha256', (string) stream_get_contents($storage->open($ref, $sha, null))));
             self::assertSame(substr($content, 1000, 500), stream_get_contents($storage->open($ref, $sha, new ByteRange(1000, 1499))));
 
             file_put_contents($local, 'small new content');
-            self::assertSame($ref, $storage->put(Path::parseFile('test/videos/a.bin') ?? throw new \LogicException(), $local, 'text/plain', $ref));
+            self::assertSame($ref, $storage->put($video, $local, 'text/plain', $ref));
             self::assertSame('small new content', stream_get_contents($storage->open($ref, '', null)));
 
-            self::assertSame($ref, $storage->move($ref, Path::parseFile('test/moved/b.bin') ?? throw new \LogicException()));
+            self::assertSame($ref, $storage->move($ref, $moved));
             $copy = $storage->copy($ref, Path::parseFile('test/copies/c.bin') ?? throw new \LogicException());
             self::assertNotSame($ref, $copy);
             self::assertSame('small new content', stream_get_contents($storage->open($copy, '', null)));
 
             $storage->trash($ref);
-            $storage->untrash($ref);
+            $storage->untrash($ref, $moved);
             $storage->delete($copy);
             self::assertSame('ok', $storage->status());
         } finally {

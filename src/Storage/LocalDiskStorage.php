@@ -47,8 +47,22 @@ final class LocalDiskStorage implements Storage
     {
     }
 
-    public function untrash(string $ref): void
+    public function untrash(string $ref, Path $path): void
     {
+    }
+
+    public function trashDirectory(Path $directory): void
+    {
+    }
+
+    public function describeForeign(string $ref): ForeignObject
+    {
+        throw new CannotAdopt('Files are on the local disk here: there is no Google Drive to add from.');
+    }
+
+    public function adopt(string $ref, Path $path): string
+    {
+        throw new CannotAdopt('Files are on the local disk here: there is no Google Drive to add from.');
     }
 
     public function delete(string $ref): void
