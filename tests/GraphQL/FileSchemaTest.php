@@ -138,4 +138,66 @@ final class FileSchemaTest extends KernelTestCase
         $missing = $this->query(Caller::owner(), 'mutation { deleteDirectory(path: "zz-dir/sub") { path userErrors { code } } }');
         self::assertSame('NOT_FOUND', $missing['data']['deleteDirectory']['userErrors'][0]['code']);
     }
+
+    public function testAnEmptyFolderIsListedAndCanBeBrowsed(): void
+    {
+        $created = $this->query(Caller::owner(), 'mutation { createDirectory(path: "zz-empty/2026") { directory { path name folder } userErrors { code } } }');
+        self::assertSame(['directory' => ['path' => 'zz-empty/2026', 'name' => '2026', 'folder' => 'zz-empty'], 'userErrors' => []], $created['data']['createDirectory']);
+        $again = $this->query(Caller::owner(), 'mutation { createDirectory(path: "zz-empty/2026") { directory { path } userErrors { code } } }');
+        self::assertSame(['directory' => ['path' => 'zz-empty/2026'], 'userErrors' => []], $again['data']['createDirectory'], 'existing already is fine');
+
+        $folders = $this->query(Caller::owner(), '{ folders { name fileCount size } }')['data']['folders'];
+        self::assertContains(['name' => 'zz-empty', 'fileCount' => 0, 'size' => 0.0], $folders);
+
+        $browsed = $this->query(Caller::owner(), '{ directory(path: "zz-empty") { path name directories { path name } files { totalCount nodes { path } } } }');
+        self::assertSame([
+            'path' => 'zz-empty', 'name' => 'zz-empty',
+            'directories' => [['path' => 'zz-empty/2026', 'name' => '2026']],
+            'files' => ['totalCount' => 0, 'nodes' => []],
+        ], $browsed['data']['directory']);
+        self::assertNull($this->query(Caller::owner(), '{ directory(path: "zz-empty/missing") { path } }')['data']['directory']);
+    }
+
+    public function testBrowsingShowsDirectSubdirectoriesThenFilesByNamePaged(): void
+    {
+        $this->put(Caller::owner(), 'zz-browse/b.txt', 'b');
+        $this->put(Caller::owner(), 'zz-browse/a.txt', 'a');
+        $this->put(Caller::owner(), 'zz-browse/photos/deep/c.txt', 'c');
+        $this->query(Caller::owner(), 'mutation { createDirectory(path: "zz-browse/empty") { userErrors { code } } }');
+
+        $page = $this->query(Caller::owner(), '{ directory(path: "zz-browse") { directories { path } files(first: 1) { totalCount nodes { name } pageInfo { hasNextPage endCursor } } } }')['data']['directory'];
+        self::assertSame([['path' => 'zz-browse/empty'], ['path' => 'zz-browse/photos']], $page['directories']);
+        self::assertSame(2, $page['files']['totalCount']);
+        self::assertSame([['name' => 'a.txt']], $page['files']['nodes']);
+        self::assertTrue($page['files']['pageInfo']['hasNextPage']);
+
+        $next = $this->query(Caller::owner(), 'query($after: String) { directory(path: "zz-browse") { files(first: 1, after: $after) { nodes { name } pageInfo { hasNextPage } } } }', ['after' => $page['files']['pageInfo']['endCursor']]);
+        self::assertSame(['nodes' => [['name' => 'b.txt']], 'pageInfo' => ['hasNextPage' => false]], $next['data']['directory']['files']);
+
+        $photos = $this->query(Caller::owner(), '{ directory(path: "zz-browse/photos") { directories { name } files { totalCount } } }')['data']['directory'];
+        self::assertSame(['directories' => [['name' => 'deep']], 'files' => ['totalCount' => 0]], $photos, 'a directory that only has files further down');
+    }
+
+    public function testDirectoriesFollowTheAccessRules(): void
+    {
+        $this->query(Caller::owner(), 'mutation { createDirectory(path: "zz-private/x") { userErrors { code } } }');
+        self::assertNull($this->query(Caller::service('wornways'), '{ directory(path: "zz-private") { path } }')['data']['directory']);
+        self::assertNotContains('zz-private', array_column($this->query(Caller::service('wornways'), '{ folders { name } }')['data']['folders'], 'name'));
+
+        $refused = $this->query(Caller::service('wornways'), 'mutation { createDirectory(path: "zz-private/y") { directory { path } userErrors { code } } }');
+        self::assertSame(['directory' => null, 'userErrors' => [['code' => 'FORBIDDEN']]], $refused['data']['createDirectory']);
+
+        $own = $this->query(Caller::service('wornways'), 'mutation { createDirectory(path: "wornways/zz-new") { directory { path } userErrors { code } } }');
+        self::assertSame([], $own['data']['createDirectory']['userErrors']);
+        self::assertNotNull($this->query(Caller::service('wornways'), '{ directory(path: "wornways/zz-new") { path } }')['data']['directory']);
+    }
+
+    public function testADirectoryWhereAFileIsIsRefused(): void
+    {
+        $this->put(Caller::owner(), 'zz-clash/file', 'x');
+        $refused = $this->query(Caller::owner(), 'mutation { createDirectory(path: "zz-clash/file") { directory { path } userErrors { code path } } }');
+        self::assertSame(['directory' => null, 'userErrors' => [['code' => 'CONFLICT', 'path' => ['path']]]], $refused['data']['createDirectory']);
+        $invalid = $this->query(Caller::owner(), 'mutation { createDirectory(path: "../x") { userErrors { code } } }');
+        self::assertSame('INVALID_PATH', $invalid['data']['createDirectory']['userErrors'][0]['code']);
+    }
 }

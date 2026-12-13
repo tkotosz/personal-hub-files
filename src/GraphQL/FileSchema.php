@@ -47,9 +47,13 @@ final class FileSchema
             'Query.file' => fn ($root, array $args): ?array => $this->visible($who(), $this->records->findById((string) $args['id'])),
             'Query.fileByPath' => fn ($root, array $args): ?array => $this->visible($who(), ($path = Path::parseFile((string) $args['path'])) === null ? null : $this->records->findByPath($path)),
             'Query.folders' => fn (): array => $this->records->folders($this->access->readableFolders($who())),
+            'Query.directory' => fn ($root, array $args): ?array => $this->directory($who(), (string) $args['path']),
+            'Directory.directories' => fn (array $directory): array => $this->records->subdirectories(self::path($directory)),
+            'Directory.files' => fn (array $directory, array $args): array => $this->filesIn(self::path($directory), $args),
             'Query.drive' => fn (): array => $this->driveStatus($who()),
             'Mutation.deleteFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->deleteById($who(), (string) $args['id']), ['id']),
             'Mutation.restoreFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->restore($who(), (string) $args['id']), ['id']),
+            'Mutation.createDirectory' => fn ($root, array $args): array => $this->createDirectory($who(), (string) $args['path']),
             'Mutation.deleteDirectory' => fn ($root, array $args): array => $this->deleteDirectory($who(), (string) $args['path']),
             'Mutation.scanDrive' => fn (): array => $this->scanDrive($who()),
             'Mutation.connectGoogleDrive' => fn ($root, array $args): array => $this->connect($who(), (string) $args['code'], (string) $args['redirectUri'], (string) $args['codeVerifier']),
@@ -93,6 +97,60 @@ final class FileSchema
         }
 
         return ['storage' => $this->storageName, ...$this->drive->status()];
+    }
+
+    /** @return ?array{path: string, name: string, folder: string} */
+    private function directory(Caller $caller, string $path): ?array
+    {
+        $directory = Path::parse($path);
+        if ($directory === null || !$this->access->mayRead($caller, $directory->folder()) || !$this->records->directoryExists($directory)) {
+            return null;
+        }
+
+        return FileRecords::directory($directory->value);
+    }
+
+    /** @param array<string, mixed> $directory a Directory as the resolvers return it */
+    private static function path(array $directory): Path
+    {
+        return Path::parse((string) $directory['path']) ?? throw new \LogicException('A directory with an invalid path.');
+    }
+
+    /**
+     * Files of a directory by name; the cursor is the last path (base64url), opaque to clients.
+     *
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function filesIn(Path $directory, array $args): array
+    {
+        $first = Page::first(is_int($args['first'] ?? null) ? $args['first'] : null);
+        $after = is_string($args['after'] ?? null) ? base64_decode(strtr($args['after'], '-_', '+/'), true) : null;
+        $result = $this->records->filesIn($directory, is_string($after) ? $after : null, $first + 1);
+        $nodes = array_slice($result['rows'], 0, $first);
+        $last = $nodes === [] ? null : (string) $nodes[array_key_last($nodes)]['path'];
+
+        return [
+            'nodes' => $nodes,
+            'pageInfo' => [
+                'hasNextPage' => count($result['rows']) > $first,
+                'endCursor' => $last === null ? null : rtrim(strtr(base64_encode($last), '+/', '-_'), '='),
+            ],
+            'totalCount' => $result['total'],
+        ];
+    }
+
+    /** @return array{directory: ?array<string, mixed>, userErrors: list<array<string, mixed>>} */
+    private function createDirectory(Caller $caller, string $path): array
+    {
+        try {
+            $directory = Path::parse($path) ?? throw FilesError::invalidPath($path);
+            $this->files->createDirectory($caller, $directory);
+
+            return ['directory' => FileRecords::directory($directory->value), 'userErrors' => []];
+        } catch (FilesError $error) {
+            return ['directory' => null, 'userErrors' => [self::userError($error, ['path'])]];
+        }
     }
 
     /** @return array{path: ?string, userErrors: list<array<string, mixed>>} */

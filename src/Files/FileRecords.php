@@ -107,7 +107,8 @@ final class FileRecords
     }
 
     /**
-     * Folders with files, and how many and how large, among those given (`*` for every folder).
+     * Folders, with files or empty (a directory without files), and how many files and how
+     * large, among those given (`*` for every folder), by name.
      *
      * @param list<string> $folders
      * @return list<array{name: string, fileCount: int, size: int}>
@@ -115,9 +116,63 @@ final class FileRecords
     public function folders(array $folders): array
     {
         [$where, $params] = self::filter($folders, null, null, false);
-        $rows = $this->db->fetchAllAssociative('SELECT folder, count(*) AS n, coalesce(sum(size), 0) AS bytes FROM files WHERE ' . $where . ' GROUP BY folder ORDER BY folder', $params);
+        $found = [];
+        foreach ($this->db->fetchAllAssociative('SELECT folder, count(*) AS n, coalesce(sum(size), 0) AS bytes FROM files WHERE ' . $where . ' GROUP BY folder', $params) as $row) {
+            $found[(string) $row['folder']] = ['name' => (string) $row['folder'], 'fileCount' => (int) $row['n'], 'size' => (int) $row['bytes']];
+        }
+        foreach ($this->db->fetchFirstColumn("SELECT DISTINCT split_part(path, '/', 1) FROM directories") as $folder) {
+            $folder = (string) $folder;
+            if (in_array('*', $folders, true) || in_array($folder, $folders, true)) {
+                $found[$folder] ??= ['name' => $folder, 'fileCount' => 0, 'size' => 0];
+            }
+        }
+        ksort($found, SORT_STRING);
 
-        return array_map(static fn (array $row): array => ['name' => (string) $row['folder'], 'fileCount' => (int) $row['n'], 'size' => (int) $row['bytes']], $rows);
+        return array_values($found);
+    }
+
+    /**
+     * The directories directly in a directory, empty ones too, by name.
+     *
+     * @return list<array{path: string, name: string, folder: string}>
+     */
+    public function subdirectories(Path $directory): array
+    {
+        $entries = $this->list($directory, false, null, PHP_INT_MAX)['items'];
+
+        return array_values(array_map(
+            static fn (array $entry): array => self::directory((string) $entry['path']),
+            array_filter($entries, static fn (array $entry): bool => $entry['type'] === 'directory'),
+        ));
+    }
+
+    /**
+     * The files directly in a directory (not deleted), by name, after the path given.
+     *
+     * @return array{rows: list<array<string, mixed>>, total: int}
+     */
+    public function filesIn(Path $directory, ?string $afterPath, int $limitPlusOne): array
+    {
+        $direct = "deleted_at IS NULL AND starts_with(path, :prefix) AND strpos(substr(path, length(:prefix) + 1), '/') = 0";
+        $params = ['prefix' => $directory->value . '/'];
+        $total = (int) $this->db->fetchOne('SELECT count(*) FROM files WHERE ' . $direct, $params);
+        $where = $direct;
+        if ($afterPath !== null) {
+            $where .= ' AND path COLLATE "C" > :after';
+            $params['after'] = $afterPath;
+        }
+        $params['limit'] = $limitPlusOne;
+        $rows = $this->db->fetchAllAssociative('SELECT * FROM files WHERE ' . $where . ' ORDER BY path COLLATE "C" LIMIT :limit', $params);
+
+        return ['rows' => array_map(self::file(...), $rows), 'total' => $total];
+    }
+
+    /** @return array{path: string, name: string, folder: string} */
+    public static function directory(string $path): array
+    {
+        $slash = strrpos($path, '/');
+
+        return ['path' => $path, 'name' => $slash === false ? $path : substr($path, $slash + 1), 'folder' => explode('/', $path, 2)[0]];
     }
 
     /**

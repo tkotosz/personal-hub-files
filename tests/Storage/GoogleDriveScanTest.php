@@ -273,4 +273,21 @@ final class GoogleDriveScanTest extends KernelTestCase
         $connected = $this->query('mutation { connectGoogleDrive(code: "c", redirectUri: "https://admin.localhost/drive/callback", codeVerifier: "v") { drive { connected account } userErrors { code } } }');
         self::assertSame(['connected' => true, 'account' => 'owner@example.com'], $connected['data']['connectGoogleDrive']['drive']);
     }
+
+    public function testANewDirectoryIsAFolderInDriveAndEmptyFoldersComeAndGoWithTheScan(): void
+    {
+        $this->put('owner-notes/a.txt', 'a');
+        $created = $this->query('mutation { createDirectory(path: "owner-notes/empty") { directory { path } userErrors { code } } }');
+        self::assertSame([], $created['data']['createDirectory']['userErrors']);
+        self::assertNotSame('', $this->folderId('owner-notes/empty'), 'made in Drive too');
+
+        // An empty folder made by hand in Drive shows up; one deleted by hand goes.
+        $this->drive->folderByHand($this->folderId('owner-notes'), 'by hand');
+        $this->drive->deleteByHand($this->folderId('owner-notes/empty'));
+        $this->query('mutation { scanDrive { skipped } }');
+
+        $browsed = $this->query('{ directory(path: "owner-notes") { directories { path } files { totalCount } } }')['data']['directory'];
+        self::assertSame(['directories' => [['path' => 'owner-notes/by hand']], 'files' => ['totalCount' => 1]], $browsed);
+        self::assertNull($this->query('{ directory(path: "owner-notes/empty") { path } }')['data']['directory']);
+    }
 }

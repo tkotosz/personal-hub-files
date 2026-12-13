@@ -87,6 +87,10 @@ final class CountingStorage implements Storage
     {
     }
 
+    public function makeDirectory(Path $directory): void
+    {
+    }
+
     public function trashDirectory(Path $directory): void
     {
     }

@@ -42,12 +42,26 @@ type UserError @shareable {
   message: String!
 }
 
-"A folder that has files: a service's own folder or a shared one."
+"A folder: a service's own folder or a shared one, with files or empty."
 type Folder {
   name: String!
   fileCount: Int!
   "In bytes."
   size: Float!
+}
+
+"A directory: a folder (`photos`) or a directory below one (`photos/2026`), with files or empty."
+type Directory {
+  "`<folder>` or `<folder>/<rest>`."
+  path: String!
+  "The last segment of the path."
+  name: String!
+  "The first segment of the path."
+  folder: String!
+  "The directories directly in it, empty ones too, by name."
+  directories: [Directory!]!
+  "The files directly in it, by name (not deleted)."
+  files(first: Int = 20, after: String): FileConnection!
 }
 
 "The connection to the owner's Google Drive (only when the service stores in Drive)."
@@ -77,6 +91,11 @@ type DriveScan {
 
 type FilePayload {
   file: File
+  userErrors: [UserError!]!
+}
+
+type DirectoryPayload {
+  directory: Directory
   userErrors: [UserError!]!
 }
 
@@ -110,8 +129,10 @@ type Query {
   files(folder: String, prefix: String, first: Int = 20, after: String): FileConnection!
   file(id: ID!): File
   fileByPath(path: String!): File
-  "Folders with files, by name."
+  "Folders, with files or empty, by name."
   folders: [Folder!]!
+  "A directory with its directories and files, for browsing; null when it does not exist (or is not readable). `path` is a folder or a directory below one."
+  directory(path: String!): Directory
   "Soft-deleted files, most recently created first; restorable for 30 days, then purged."
   deletedFiles(first: Int = 20, after: String): FileConnection!
   drive: DriveStatus!
@@ -122,6 +143,8 @@ type Mutation {
   deleteFile(id: ID!): FilePayload!
   "Undo a delete, when no other file took the path meanwhile (refused, LEFT_STORAGE, for a file moved out of the hub's Drive folder or deleted for good in Drive by hand)."
   restoreFile(id: ID!): FilePayload!
+  "Creates a directory (and the ones above it): an empty folder, in Google Drive too. Existing already is fine (the directory is returned)."
+  createDirectory(path: String!): DirectoryPayload!
   "Soft-deletes every file in a directory (restorable one by one) and forgets the directory. Refused (FOLDER_HAS_FOREIGN_FILES) in the rare case Drive will not let the hub trash its folder (a file in it someone else owns)."
   deleteDirectory(path: String!): DeleteDirectoryPayload!
   "Owner only: scans the hub's Drive folder now for what was changed there by hand (the worker does it every hour): new files registered, moved ones moved, trashed or removed ones deleted, ones taken out of Drive's trash restored. Nothing for the local stand-in."

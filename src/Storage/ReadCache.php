@@ -64,6 +64,11 @@ final class ReadCache implements Storage
         $this->storage->untrash($ref, $path);
     }
 
+    public function makeDirectory(Path $directory): void
+    {
+        $this->storage->makeDirectory($directory);
+    }
+
     public function trashDirectory(Path $directory): void
     {
         $this->storage->trashDirectory($directory);
