@@ -113,13 +113,21 @@ final class Files
         return $this->found($id);
     }
 
-    /** @return array<string, mixed> the moved file (same id) */
-    public function move(Caller $caller, Path $from, Path $to): array
+    /**
+     * Moves a file (it keeps its id). With `$overwrite`, a file at the target is soft-deleted
+     * first (restorable, as any deleted file); without it, an existing target is a conflict.
+     *
+     * @return array<string, mixed> the moved file
+     */
+    public function move(Caller $caller, Path $from, Path $to, bool $overwrite = false): array
     {
         $this->mayWrite($caller, $from);
         $this->mayWrite($caller, $to);
         $file = $this->records->findByPath($from) ?? throw FilesError::notFound(sprintf('File "%s"', $from->value));
-        $this->checkFree($to);
+        if ($from->value === $to->value) {
+            return $file;
+        }
+        $this->makeRoom($to, $overwrite);
         $id = (string) $file['id'];
         $ref = $this->storage->move((string) $file['storageRef'], $to);
         $this->db->transactional(function (Connection $db) use ($id, $ref, $from, $to): void {
@@ -130,13 +138,20 @@ final class Files
         return $this->found($id);
     }
 
-    /** @return array<string, mixed> the copy (a new id) */
-    public function copy(Caller $caller, Path $from, Path $to): array
+    /**
+     * Copies a file (the copy gets a new id). `$overwrite` as for move.
+     *
+     * @return array<string, mixed> the copy
+     */
+    public function copy(Caller $caller, Path $from, Path $to, bool $overwrite = false): array
     {
         $this->mayRead($caller, $from);
         $this->mayWrite($caller, $to);
         $file = $this->records->findByPath($from) ?? throw FilesError::notFound(sprintf('File "%s"', $from->value));
-        $this->checkFree($to);
+        if ($from->value === $to->value) {
+            return $file;
+        }
+        $this->makeRoom($to, $overwrite);
         $ref = $this->storage->copy((string) $file['storageRef'], $to);
         $id = Uuid::v7()->toRfc4122();
         try {
@@ -212,15 +227,20 @@ final class Files
         });
     }
 
-    private function checkFree(Path $to): void
+    /** The target must be free; with `$overwrite` a file there is soft-deleted to make room. */
+    private function makeRoom(Path $to, bool $overwrite): void
     {
-        if ($this->records->findByPath($to) !== null) {
+        $existing = $this->records->findByPath($to);
+        if ($existing !== null && !$overwrite) {
             throw FilesError::conflict(sprintf('"%s" exists.', $to->value));
         }
         if ($this->records->directoryExists($to)) {
             throw FilesError::conflict(sprintf('"%s" is a directory.', $to->value));
         }
         $this->checkAncestors($to);
+        if ($existing !== null) {
+            $this->softDelete($existing);
+        }
     }
 
     /** No file may stand where a directory of the path should be. */

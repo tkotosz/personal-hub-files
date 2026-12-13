@@ -115,9 +115,9 @@ final class FilesController
     public function move(Request $request): Response
     {
         return $this->handle($request, function (Caller $caller) use ($request): Response {
-            [$from, $to] = self::fromAndTo($request);
+            [$from, $to, $overwrite] = self::fromAndTo($request);
 
-            return new JsonResponse(FileRecords::json($this->files->move($caller, $from, $to)));
+            return new JsonResponse(FileRecords::json($this->files->move($caller, $from, $to, $overwrite)));
         });
     }
 
@@ -125,9 +125,9 @@ final class FilesController
     public function copy(Request $request): Response
     {
         return $this->handle($request, function (Caller $caller) use ($request): Response {
-            [$from, $to] = self::fromAndTo($request);
+            [$from, $to, $overwrite] = self::fromAndTo($request);
 
-            return new JsonResponse(FileRecords::json($this->files->copy($caller, $from, $to)));
+            return new JsonResponse(FileRecords::json($this->files->copy($caller, $from, $to, $overwrite)));
         });
     }
 
@@ -189,6 +189,8 @@ final class FilesController
             'Last-Modified' => gmdate('D, d M Y H:i:s', (int) strtotime((string) $file['updatedAt'])) . ' GMT',
             'ETag' => '"' . $file['sha256'] . '"',
             'X-File-Id' => (string) $file['id'],
+            // The path, each segment percent-encoded (UTF-8), so a header can carry any name.
+            'X-File-Path' => implode('/', array_map('rawurlencode', explode('/', (string) $file['path']))),
             'Accept-Ranges' => 'bytes',
         ];
         if ($range === false) {
@@ -270,13 +272,14 @@ final class FilesController
         return [$local, hash_final($hash), $size];
     }
 
-    /** @return array{0: Path, 1: Path} */
+    /** @return array{0: Path, 1: Path, 2: bool} from, to, and whether an existing target is replaced */
     private static function fromAndTo(Request $request): array
     {
         $body = json_decode($request->getContent(), true);
         $from = is_array($body) && is_string($body['from'] ?? null) ? $body['from'] : '';
         $to = is_array($body) && is_string($body['to'] ?? null) ? $body['to'] : '';
+        $overwrite = is_array($body) && ($body['overwrite'] ?? false) === true;
 
-        return [Path::parseFile($from) ?? throw FilesError::invalidPath($from), Path::parseFile($to) ?? throw FilesError::invalidPath($to)];
+        return [Path::parseFile($from) ?? throw FilesError::invalidPath($from), Path::parseFile($to) ?? throw FilesError::invalidPath($to), $overwrite];
     }
 }

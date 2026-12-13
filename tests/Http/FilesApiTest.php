@@ -158,6 +158,44 @@ final class FilesApiTest extends WebTestCase
         self::assertSame(['files.file.created', 'files.file.moved'], $this->events($id));
     }
 
+    public function testTheFilePathHeaderCarriesAnyNamePercentEncoded(): void
+    {
+        $created = $this->json($this->send('PUT', '/files/' . rawurlencode('owner-notes') . '/' . rawurlencode('Ősz túra 2026.gpx'), 'owner', 'x'));
+        self::assertSame('owner-notes/Ősz túra 2026.gpx', $created['path']);
+        $head = $this->send('HEAD', '/ids/' . $created['id']);
+        self::assertSame('owner-notes/%C5%90sz%20t%C3%BAra%202026.gpx', $head->headers->get('X-File-Path'));
+        self::assertSame('owner-notes/Ősz túra 2026.gpx', implode('/', array_map('rawurldecode', explode('/', (string) $head->headers->get('X-File-Path')))));
+        $this->send('GET', '/files/owner-notes/' . rawurlencode('Ősz túra 2026.gpx'));
+        self::assertSame('owner-notes/%C5%90sz%20t%C3%BAra%202026.gpx', $this->client->getResponse()->headers->get('X-File-Path'));
+    }
+
+    public function testOverwriteReplacesTheTargetAndKeepsItRestorable(): void
+    {
+        $source = $this->json($this->send('PUT', '/files/owner-notes/new.txt', 'owner', 'new'))['id'];
+        $target = $this->json($this->send('PUT', '/files/owner-notes/old.txt', 'owner', 'old'))['id'];
+        self::assertSame(409, $this->send('POST', '/move', 'owner', (string) json_encode(['from' => 'owner-notes/new.txt', 'to' => 'owner-notes/old.txt']))->getStatusCode());
+
+        $moved = $this->send('POST', '/move', 'owner', (string) json_encode(['from' => 'owner-notes/new.txt', 'to' => 'owner-notes/old.txt', 'overwrite' => true]));
+        self::assertSame(200, $moved->getStatusCode(), (string) $moved->getContent());
+        self::assertSame($source, $this->json($moved)['id']);
+        $this->send('GET', '/files/owner-notes/old.txt');
+        self::assertSame('new', $this->body());
+        self::assertSame(['files.file.created', 'files.file.deleted'], $this->events($target));
+        self::assertNotNull($this->db->fetchOne('SELECT deleted_at FROM files WHERE id = ?', [$target]), 'the replaced file is soft-deleted, restorable');
+
+        $this->send('PUT', '/files/owner-notes/other.txt', 'owner', 'other');
+        $copy = $this->send('POST', '/copy', 'owner', (string) json_encode(['from' => 'owner-notes/other.txt', 'to' => 'owner-notes/old.txt', 'overwrite' => true]));
+        self::assertSame(200, $copy->getStatusCode(), (string) $copy->getContent());
+        $this->send('GET', '/files/owner-notes/old.txt');
+        self::assertSame('other', $this->body());
+
+        // Onto itself: nothing happens.
+        $same = $this->send('POST', '/move', 'owner', (string) json_encode(['from' => 'owner-notes/old.txt', 'to' => 'owner-notes/old.txt', 'overwrite' => true]));
+        self::assertSame(200, $same->getStatusCode());
+        $this->send('GET', '/files/owner-notes/old.txt');
+        self::assertSame('other', $this->body());
+    }
+
     public function testDirectoriesAndFilesDoNotOverlap(): void
     {
         self::assertSame(201, $this->send('PUT', '/directories/owner-notes/x/y')->getStatusCode());
