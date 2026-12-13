@@ -71,11 +71,11 @@ services:
       files-migrate: { condition: service_completed_successfully }
     logging: *logging
 
-  # Sends outbox events to the broker and runs the scheduled purge.
+  # Sends outbox events to the broker, runs the scheduled purge and the hourly Drive scan.
   files-worker:
     restart: unless-stopped
     image: ${IMAGE_NAME_PREFIX:-personal-hub/}files:${IMAGE_TAG:-latest}
-    command: bin/console messenger:consume outbox scheduler_default --no-interaction
+    command: bin/console messenger:consume outbox scheduler_default scheduler_drive --no-interaction
     environment:
       <<: *environment
       FILES_DATA_DIR: /data/files

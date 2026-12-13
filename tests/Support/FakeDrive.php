@@ -9,16 +9,19 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
  * A small stand-in for the Google Drive API calls the files service makes (token, folders,
- * resumable uploads, metadata, parents, trash), kept in memory. `foreign` marks files the owner
- * added by hand: the service may not touch them, and Drive refuses to trash a folder holding one,
- * as the real Drive does (answer checked against Drive on 2026-12-13).
+ * resumable uploads, metadata, parents, trash, children, the root by name), kept in memory, with
+ * full Drive access (scope `drive`): the service sees everything, also what the owner changes by
+ * hand. `ownedByOthers` marks a file someone else owns: Drive refuses to trash a folder holding
+ * one (the answer Drive gives, checked on 2026-12-13). Every API call is logged in `calls`.
  */
 final class FakeDrive
 {
-    /** @var array<string, array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, foreign: bool, movable: bool}> */
+    /** @var array<string, array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, ownedByOthers: bool}> */
     public array $files = [];
-    /** @var list<string> folders the owner granted with drive.item (picked as a folder): their contents are visible */
-    public array $granted = [];
+    /** @var list<string> "METHOD path" of every Drive API call */
+    public array $calls = [];
+    /** What the token endpoint answers as the granted scope (Google may grant less than asked). */
+    public string $grantedScope = 'https://www.googleapis.com/auth/drive';
     /** @var array<string, array<string, mixed>> */
     private array $sessions = [];
     private int $next = 0;
@@ -28,73 +31,40 @@ final class FakeDrive
         return new MockHttpClient(fn (string $method, string $url, array $options): MockResponse => $this->answer($method, $url, $options));
     }
 
-    /** A file the owner keeps somewhere in their own Drive (not created by the service). */
-    public function ownersFile(string $name, string $mimeType, string $content, bool $movable = true): string
+    /** A folder the owner made by hand (in My Drive when `$parent` is 'root'). */
+    public function folderByHand(string $parent, string $name): string
     {
-        $id = 'own-' . ++$this->next;
-        $this->files[$id] = ['name' => $name, 'mimeType' => $mimeType, 'parents' => ['owners-folder'], 'trashed' => false, 'size' => strlen($content), 'sha256' => hash('sha256', $content), 'foreign' => false, 'movable' => $movable];
+        $id = 'hand-dir-' . ++$this->next;
+        $this->files[$id] = ['name' => $name, 'mimeType' => 'application/vnd.google-apps.folder', 'parents' => [$parent], 'trashed' => false, 'size' => 0, 'sha256' => '', 'ownedByOthers' => false];
 
         return $id;
     }
 
-    /** A file the owner dropped by hand into one of the service's folders. */
-    public function droppedInto(string $folderId, string $name): string
+    /** A file the owner put somewhere by hand (in the Drive app). */
+    public function fileByHand(string $parent, string $name, string $content = 'x', string $mimeType = 'text/plain', bool $ownedByOthers = false): string
     {
         $id = 'hand-' . ++$this->next;
-        $this->files[$id] = ['name' => $name, 'mimeType' => 'text/plain', 'parents' => [$folderId], 'trashed' => false, 'size' => 1, 'sha256' => hash('sha256', 'x'), 'foreign' => true, 'movable' => false];
+        $google = str_starts_with($mimeType, 'application/vnd.google-apps.');
+        $this->files[$id] = ['name' => $name, 'mimeType' => $mimeType, 'parents' => [$parent], 'trashed' => false, 'size' => $google ? 0 : strlen($content), 'sha256' => $google ? '' : hash('sha256', $content), 'ownedByOthers' => $ownedByOthers];
 
         return $id;
     }
 
-    /** An owner's folder somewhere in their Drive. */
-    public function ownersFolder(string $name, string $parent = 'owners-folder'): string
+    /** The owner moves or renames something in the Drive app. */
+    public function moveByHand(string $id, string $parent, ?string $name = null): void
     {
-        $id = 'own-dir-' . ++$this->next;
-        $this->files[$id] = ['name' => $name, 'mimeType' => 'application/vnd.google-apps.folder', 'parents' => [$parent], 'trashed' => false, 'size' => 0, 'sha256' => '', 'foreign' => false, 'movable' => false];
-
-        return $id;
+        $this->files[$id]['parents'] = [$parent];
+        $this->files[$id]['name'] = $name ?? $this->files[$id]['name'];
     }
 
-    /** A file the owner keeps in one of their folders (visible to the service only through a grant). */
-    public function ownersFileIn(string $folderId, string $name, string $content): string
+    public function trashByHand(string $id, bool $trashed = true): void
     {
-        $id = 'own-' . ++$this->next;
-        $this->files[$id] = ['name' => $name, 'mimeType' => 'text/plain', 'parents' => [$folderId], 'trashed' => false, 'size' => strlen($content), 'sha256' => hash('sha256', $content), 'foreign' => true, 'movable' => false];
-
-        return $id;
+        $this->files[$id]['trashed'] = $trashed;
     }
 
-    /** Whether the service may see a file: its own, or inside a folder the owner granted. */
-    private function visible(string $id): bool
+    public function deleteByHand(string $id): void
     {
-        $file = $this->files[$id] ?? null;
-        if ($file === null) {
-            return false;
-        }
-        if (!$file['foreign'] || in_array($id, $this->granted, true)) {
-            return true;
-        }
-        foreach ($file['parents'] as $parent) {
-            if (in_array($parent, $this->granted, true) || (isset($this->files[$parent]) && $this->files[$parent]['foreign'] === false && $this->grantedAbove($parent))) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function grantedAbove(string $id): bool
-    {
-        if (in_array($id, $this->granted, true)) {
-            return true;
-        }
-        foreach ($this->files[$id]['parents'] ?? [] as $parent) {
-            if ($this->grantedAbove($parent)) {
-                return true;
-            }
-        }
-
-        return false;
+        unset($this->files[$id]);
     }
 
     /** @param array<string, mixed> $options */
@@ -105,13 +75,19 @@ final class FakeDrive
         $path = $parts['path'] ?? '';
         $body = is_string($options['body'] ?? null) ? $options['body'] : '';
         $json = $body === '' ? [] : (array) json_decode($body, true);
+        if (str_contains($url, 'googleapis.com/drive') || str_contains($url, 'googleapis.com/upload')) {
+            $this->calls[] = $method . ' ' . $path;
+        }
 
         if (str_contains($url, 'oauth2.googleapis.com/token')) {
-            return self::json(['access_token' => 'fake-access-token', 'expires_in' => 3600]);
+            return self::json(['access_token' => 'fake-access-token', 'expires_in' => 3600, 'refresh_token' => 'fake-refresh-token', 'scope' => $this->grantedScope]);
+        }
+        if ($path === '/drive/v3/about') {
+            return self::json(['user' => ['emailAddress' => 'owner@example.com']]);
         }
         if (str_starts_with($path, '/upload/drive/v3/files')) {
             $id = $method === 'POST' ? 'f-' . ++$this->next : substr($path, strlen('/upload/drive/v3/files/'));
-            $this->sessions['s' . $this->next] = ['id' => $id, 'meta' => $json, 'type' => (string) ($options['normalized_headers']['x-upload-content-type'][0] ?? '')];
+            $this->sessions['s' . $this->next] = ['id' => $id, 'meta' => $json];
 
             return new MockResponse('', ['http_code' => 200, 'response_headers' => ['Location' => 'https://upload.fake/session/s' . $this->next]]);
         }
@@ -123,37 +99,34 @@ final class FakeDrive
                 'name' => (string) ($meta['name'] ?? $this->files[$id]['name'] ?? ''),
                 'mimeType' => 'application/octet-stream',
                 'parents' => isset($meta['parents']) ? array_values((array) $meta['parents']) : ($this->files[$id]['parents'] ?? []),
-                'trashed' => false, 'size' => strlen($body), 'sha256' => hash('sha256', $body), 'foreign' => false, 'movable' => true,
+                'trashed' => false, 'size' => strlen($body), 'sha256' => hash('sha256', $body), 'ownedByOthers' => false,
             ];
 
             return self::json(['id' => $id], 200);
         }
         if ($method === 'GET' && $path === '/drive/v3/files') {
-            preg_match("/^'(.+)' in parents/", (string) ($query['q'] ?? ''), $m);
-            $children = [];
-            foreach ($this->files as $childId => $child) {
-                if (in_array($m[1] ?? '', $child['parents'], true) && !$child['trashed'] && $this->visible((string) $childId)) {
-                    $children[] = ['id' => $childId, 'name' => $child['name'], 'mimeType' => $child['mimeType']]
-                        + ($child['sha256'] === '' ? [] : ['size' => (string) $child['size'], 'sha256Checksum' => $child['sha256']]);
-                }
-            }
-
-            return self::json(['files' => $children]);
+            return self::json(['files' => $this->search((string) ($query['q'] ?? ''))]);
         }
         $id = rawurldecode(substr($path, strlen('/drive/v3/files/')));
         if ($method === 'POST' && $path === '/drive/v3/files') {
             $id = 'dir-' . ++$this->next;
-            $this->files[$id] = ['name' => (string) $json['name'], 'mimeType' => (string) $json['mimeType'], 'parents' => array_values((array) ($json['parents'] ?? [])), 'trashed' => false, 'size' => 0, 'sha256' => '', 'foreign' => false, 'movable' => true];
+            $this->files[$id] = ['name' => (string) $json['name'], 'mimeType' => (string) $json['mimeType'], 'parents' => array_values((array) ($json['parents'] ?? ['root'])), 'trashed' => false, 'size' => 0, 'sha256' => '', 'ownedByOthers' => false];
 
             return self::json(['id' => $id]);
+        }
+        if ($method === 'POST' && str_ends_with($id, '/copy')) {
+            $source = $this->files[substr($id, 0, -5)];
+            $copy = 'f-' . ++$this->next;
+            $this->files[$copy] = ['name' => (string) $json['name'], 'parents' => array_values((array) $json['parents'])] + $source;
+
+            return self::json(['id' => $copy]);
         }
         if (!isset($this->files[$id])) {
             return self::json(['error' => ['code' => 404, 'message' => 'File not found']], 404);
         }
         $file = $this->files[$id];
         if ($method === 'GET') {
-            return self::json(['id' => $id, 'name' => $file['name'], 'mimeType' => $file['mimeType'], 'parents' => $file['parents'], 'trashed' => $file['trashed']]
-                + ($file['sha256'] === '' ? [] : ['size' => (string) $file['size'], 'sha256Checksum' => $file['sha256']]));
+            return self::json(self::described($id, $file));
         }
         if ($method === 'DELETE') {
             unset($this->files[$id]);
@@ -163,13 +136,10 @@ final class FakeDrive
         // PATCH
         if (($json['trashed'] ?? null) === true) {
             foreach ($this->files as $childId => $child) {
-                if ($child['foreign'] && in_array($id, $child['parents'], true)) {
+                if ($child['ownedByOthers'] && in_array($id, $child['parents'], true)) {
                     return self::json(['error' => ['code' => 403, 'message' => sprintf('The user has not granted the app 1 write access to the child file %s, which would be affected by the operation on the parent file %s.', $childId, $id)]], 403);
                 }
             }
-        }
-        if (isset($query['addParents']) && !$file['movable']) {
-            return self::json(['error' => ['code' => 403, 'message' => 'Insufficient permissions for the specified parent.']], 403);
         }
         if (isset($json['trashed'])) {
             $this->files[$id]['trashed'] = (bool) $json['trashed'];
@@ -183,6 +153,39 @@ final class FakeDrive
         }
 
         return self::json(['id' => $id]);
+    }
+
+    /** @return list<array<string, mixed>> the files a `q` matches: `'<id>' in parents …` or `name = '<name>' and 'root' in parents …` */
+    private function search(string $q): array
+    {
+        $found = [];
+        if (preg_match("/^name = '(.+)' and 'root' in parents/", $q, $m) === 1) {
+            foreach ($this->files as $id => $file) {
+                if ($file['name'] === $m[1] && in_array('root', $file['parents'], true) && !$file['trashed'] && $file['mimeType'] === 'application/vnd.google-apps.folder') {
+                    $found[] = ['id' => $id];
+                }
+            }
+
+            return $found;
+        }
+        preg_match("/^'(.+)' in parents/", $q, $m);
+        foreach ($this->files as $id => $file) {
+            if (in_array($m[1] ?? '', $file['parents'], true) && !$file['trashed']) {
+                $found[] = self::described((string) $id, $file);
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @param array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, ownedByOthers: bool} $file
+     * @return array<string, mixed>
+     */
+    private static function described(string $id, array $file): array
+    {
+        return ['id' => $id, 'name' => $file['name'], 'mimeType' => $file['mimeType'], 'parents' => $file['parents'], 'trashed' => $file['trashed']]
+            + ($file['sha256'] === '' ? [] : ['size' => (string) $file['size'], 'sha256Checksum' => $file['sha256']]);
     }
 
     /** @param array<string, mixed> $data */

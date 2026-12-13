@@ -9,7 +9,7 @@ final class FilesError extends \RuntimeException
 {
     private const STATUS = [
         'invalid_path' => 400, 'unauthenticated' => 401, 'forbidden' => 403, 'not_found' => 404,
-        'conflict' => 409, 'folder_has_foreign_files' => 409, 'not_supported' => 409,
+        'conflict' => 409, 'folder_has_foreign_files' => 409, 'not_supported' => 409, 'left_storage' => 409,
         'precondition_failed' => 412, 'too_large' => 413, 'range' => 416,
     ];
 
@@ -52,6 +52,12 @@ final class FilesError extends \RuntimeException
     public static function folderHasForeignFiles(string $message): self
     {
         return new self('folder_has_foreign_files', $message);
+    }
+
+    /** The file was moved out of the hub's Drive folder, or deleted for good, in Drive by hand. */
+    public static function leftStorage(string $path): self
+    {
+        return new self('left_storage', sprintf('"%s" was moved out of the hub\'s Google Drive folder or deleted for good in Drive by hand: it cannot be restored here (move it back into the folder in Drive; the next scan finds it).', $path));
     }
 
     public static function notSupported(string $message): self

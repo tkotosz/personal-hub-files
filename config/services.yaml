@@ -27,6 +27,9 @@ services:
     # The storage FILES_STORAGE names (google-drive with the read cache, or local-disk).
     App\Storage\Storage:
         factory: ['@App\Storage\StorageFactory', 'create']
+    # Its tree, for the scan that finds the owner's changes in Drive (none on the local disk).
+    App\Storage\StorageTree:
+        factory: ['@App\Storage\StorageFactory', 'tree']
 
     # The Prometheus bundle's registry, for this service's own gauges.
     Prometheus\CollectorRegistry: '@prometheus_metrics_bundle.collector_registry'

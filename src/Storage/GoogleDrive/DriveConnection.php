@@ -55,32 +55,44 @@ final class DriveConnection
         $this->db->executeStatement('UPDATE drive_connection SET last_error = ? WHERE id = 1', [$error === null ? null : mb_substr($error, 0, 500)]);
     }
 
-    /** The owner picked the hub's root folder in Google's file picker: the hub may see all of it. */
-    public function grantRoot(): void
+    /**
+     * The last scan of the hub's Drive folder: when, and what it changed.
+     *
+     * @param array{added: int, moved: int, removed: int, restored: int, skipped: int} $counts
+     */
+    public function recordScan(array $counts): void
     {
-        $this->db->executeStatement('UPDATE drive_connection SET root_granted_at = now() WHERE id = 1');
+        $this->db->executeStatement('UPDATE drive_connection SET last_scan_at = now(), last_scan = ? WHERE id = 1', [json_encode($counts, JSON_THROW_ON_ERROR)]);
     }
 
-    /** @return array{connected: bool, account: ?string, connectedAt: ?string, lastError: ?string, rootGranted: bool} */
+    /** @return array{connected: bool, account: ?string, connectedAt: ?string, lastError: ?string, lastScanAt: ?string, lastScan: ?array<string, int>} */
     public function status(): array
     {
-        $row = $this->db->fetchAssociative('SELECT account, connected_at, last_error, root_granted_at FROM drive_connection WHERE id = 1');
+        $row = $this->db->fetchAssociative('SELECT account, connected_at, last_error, last_scan_at, last_scan FROM drive_connection WHERE id = 1');
         if ($row === false) {
-            return ['connected' => false, 'account' => null, 'connectedAt' => null, 'lastError' => null, 'rootGranted' => false];
+            return ['connected' => false, 'account' => null, 'connectedAt' => null, 'lastError' => null, 'lastScanAt' => null, 'lastScan' => null];
         }
+        $scan = is_string($row['last_scan']) ? json_decode($row['last_scan'], true) : null;
 
         return [
             'connected' => true,
             'account' => is_string($row['account']) ? $row['account'] : null,
-            'connectedAt' => (new \DateTimeImmutable((string) $row['connected_at']))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z'),
+            'connectedAt' => self::time($row['connected_at']),
             'lastError' => is_string($row['last_error']) ? $row['last_error'] : null,
-            'rootGranted' => $row['root_granted_at'] !== null,
+            'lastScanAt' => self::time($row['last_scan_at']),
+            'lastScan' => is_array($scan) ? array_map('intval', $scan) : null,
         ];
+    }
+
+    private static function time(mixed $value): ?string
+    {
+        return $value === null ? null : (new \DateTimeImmutable((string) $value))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z');
     }
 
     public function forget(): void
     {
         $this->db->executeStatement('DELETE FROM drive_connection');
+        // A later connection (maybe another account) finds its root folder again by name.
         $this->db->executeStatement('DELETE FROM drive_folders');
     }
 }

@@ -121,13 +121,12 @@ final class FileSchemaTest extends KernelTestCase
         self::assertSame([['code' => 'FORBIDDEN']], $refused['data']['connectGoogleDrive']['userErrors']);
     }
 
-    public function testOnTheLocalDiskThereIsNoDriveToAddFromAndNoPicker(): void
+    public function testOnTheLocalDiskTheScanFindsNothingAndOnlyTheOwnerScans(): void
     {
-        $result = $this->query(Caller::owner(), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "owner-notes") { added { files { id } userErrors { code message } } userErrors { code } } }');
-        self::assertSame('NOT_SUPPORTED', $result['data']['addFromDrive']['added'][0]['userErrors'][0]['code']);
-        self::assertNull($this->query(Caller::owner(), '{ drivePicker { accessToken } }')['data']['drivePicker']);
-        $denied = $this->query(Caller::service('wornways'), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "wornways") { added { driveFileId } userErrors { code } } }');
-        self::assertSame('FORBIDDEN', $denied['data']['addFromDrive']['userErrors'][0]['code']);
+        $result = $this->query(Caller::owner(), 'mutation { scanDrive { added { id } moved removed restored skipped userErrors { code } } }');
+        self::assertSame(['added' => [], 'moved' => 0, 'removed' => 0, 'restored' => 0, 'skipped' => 0, 'userErrors' => []], $result['data']['scanDrive']);
+        $denied = $this->query(Caller::service('wornways'), 'mutation { scanDrive { added { id } userErrors { code } } }');
+        self::assertSame('FORBIDDEN', $denied['data']['scanDrive']['userErrors'][0]['code']);
     }
 
     public function testDeletingADirectoryOnTheLocalDisk(): void

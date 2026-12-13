@@ -8,12 +8,15 @@ use Symfony\Component\HttpClient\Response\StreamWrapper;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * The few Drive API calls the files service makes (scope drive.file), over plain HTTP: access
- * tokens from the owner's refresh token, JSON calls, resumable uploads, streamed reads.
+ * The few Drive API calls the files service makes, over plain HTTP: access tokens from the
+ * owner's refresh token, JSON calls, resumable uploads, streamed reads. The connection has full
+ * Drive access (scope `drive`); GoogleDriveStorage keeps every call inside the hub's root folder.
  */
 final class DriveClient
 {
     public const API = 'https://www.googleapis.com/drive/v3';
+    /** Full Drive access: the scan must see files the owner adds to the hub's folder by hand. */
+    public const SCOPE = 'https://www.googleapis.com/auth/drive';
     private const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
     private const TOKEN = 'https://oauth2.googleapis.com/token';
     private const CHUNK = 16 * 1024 * 1024;
@@ -36,7 +39,8 @@ final class DriveClient
 
     /**
      * Trades an authorization code (from the admin app's Google login, with PKCE) for a refresh
-     * token, and remembers it with the account's email address.
+     * token, and remembers it with the account's email address. Refused when Google granted less
+     * than full Drive access (the owner can untick it on the consent screen).
      */
     public function connect(string $code, string $redirectUri, string $codeVerifier): string
     {
@@ -47,6 +51,10 @@ final class DriveClient
         $refreshToken = $answer['refresh_token'] ?? null;
         if (!is_string($refreshToken)) {
             throw new \RuntimeException('Google gave no refresh token: ' . (is_string($answer['error_description'] ?? null) ? $answer['error_description'] : (is_string($answer['error'] ?? null) ? $answer['error'] : 'no reason')));
+        }
+        $granted = explode(' ', is_string($answer['scope'] ?? null) ? $answer['scope'] : '');
+        if (!in_array(self::SCOPE, $granted, true)) {
+            throw new \RuntimeException('Google Drive was connected without full access: the hub needs "See, edit, create and delete all of your Google Drive files" to see what you add to its folder by hand. Connect again and allow it.');
         }
         $this->accessToken = is_string($answer['access_token'] ?? null) ? $answer['access_token'] : null;
         $this->expiresAt = time() + (is_int($answer['expires_in'] ?? null) ? $answer['expires_in'] : 0) - 60;
@@ -148,17 +156,6 @@ final class DriveClient
         }
 
         return StreamWrapper::createResource($response, $this->http);
-    }
-
-    /**
-     * A short-lived access token (scope drive.file) for the owner's browser, which Google's file
-     * picker needs to show the owner's Drive; the refresh token never leaves the service.
-     *
-     * @return array{accessToken: string, expiresAt: int} expiry as a Unix time
-     */
-    public function pickerToken(): array
-    {
-        return ['accessToken' => $this->accessToken(), 'expiresAt' => $this->expiresAt];
     }
 
     private function accessToken(): string

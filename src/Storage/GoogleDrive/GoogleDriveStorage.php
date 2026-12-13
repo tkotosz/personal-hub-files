@@ -6,21 +6,31 @@ namespace App\Storage\GoogleDrive;
 
 use App\Files\Path;
 use App\Storage\ByteRange;
-use App\Storage\CannotAdopt;
 use App\Storage\FolderHasForeignFiles;
-use App\Storage\ForeignObject;
+use App\Storage\ObjectWhereabouts;
+use App\Storage\OutsideHubFolder;
 use App\Storage\Storage;
+use App\Storage\StorageTree;
+use App\Storage\StoredObject;
 use Doctrine\DBAL\Connection;
 
 /**
  * Objects in the owner's Google Drive, under one root folder (`personal-hub`, FILES_DRIVE_ROOT),
- * mirroring the platform's paths so the owner can browse them in Drive. The service's
- * database keeps path → Drive id for files (the `ref`) and for folders (`drive_folders`), so
- * nothing is looked up by name in Drive, which allows the same name twice in one folder.
+ * mirroring the platform's paths so the owner can browse them in Drive. The service's database
+ * keeps path → Drive id for files (the `ref`) and for folders (`drive_folders`), so nothing is
+ * looked up by name in Drive, which allows the same name twice in one folder.
+ *
+ * The connection has full Drive access (scope `drive`), so the owner's own changes in the hub's
+ * folder are visible to the scan. The service still works only inside its root folder: every
+ * call on an existing object first checks that the object is one of the hub's (created by the
+ * service, or found under the root by a scan: `drive_objects`, `drive_folders`), and refuses
+ * anything else before calling Drive (OutsideHubFolder). The one look outside is finding the
+ * root folder itself by its name in My Drive.
  */
-final class GoogleDriveStorage implements Storage
+final class GoogleDriveStorage implements Storage, StorageTree
 {
     private const FOLDER = 'application/vnd.google-apps.folder';
+    private const FIELDS = 'id,name,mimeType,size,sha256Checksum,trashed,parents';
 
     public function __construct(
         private readonly DriveClient $drive,
@@ -32,19 +42,24 @@ final class GoogleDriveStorage implements Storage
     public function put(Path $path, string $localFile, string $mediaType, ?string $ref): string
     {
         if ($ref !== null) {
+            $this->mustBeOurs($ref);
+
             return $this->drive->upload($localFile, $mediaType, ['name' => $path->name()], $ref);
         }
 
-        return $this->drive->upload($localFile, $mediaType, ['name' => $path->name(), 'parents' => [$this->folderId($path->parent())]], null);
+        return $this->own($this->drive->upload($localFile, $mediaType, ['name' => $path->name(), 'parents' => [$this->folderId($path->parent())]], null));
     }
 
     public function open(string $ref, string $sha256, ?ByteRange $range)
     {
+        $this->mustBeOurs($ref);
+
         return $this->drive->download($ref, $range === null ? null : sprintf('bytes=%d-%d', $range->start, $range->end));
     }
 
     public function trash(string $ref): void
     {
+        $this->mustBeOurs($ref);
         $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['trashed' => true]);
     }
 
@@ -54,6 +69,7 @@ final class GoogleDriveStorage implements Storage
      */
     public function untrash(string $ref, Path $path): void
     {
+        $this->mustBeOurs($ref);
         $folder = $this->folderId($path->parent());
         $parents = $this->parents($ref);
         $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['trashed' => false], in_array($folder, $parents, true) ? [] : array_filter([
@@ -81,26 +97,70 @@ final class GoogleDriveStorage implements Storage
         $this->db->executeStatement('DELETE FROM drive_folders WHERE path = ? OR starts_with(path, ?)', [$directory->value, $directory->value . '/']);
     }
 
-    private const FIELDS = 'id,name,mimeType,size,sha256Checksum,trashed';
-
-    public function describeForeign(string $ref): ForeignObject
+    public function delete(string $ref): void
     {
-        $file = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => self::FIELDS]);
-        if (($file['trashed'] ?? false) === true) {
-            throw new CannotAdopt('It is in the Drive trash.');
-        }
-        $object = self::foreign($file, $ref);
-        if (!$object->isFolder() && !$object->isKeepable()) {
-            throw new CannotAdopt(str_starts_with($object->mediaType, 'application/vnd.google-apps.')
-                ? sprintf('"%s" is a Google Docs, Sheets or other Google file: it has no file to keep (download it as a file in Drive first).', $object->name)
-                : 'Google Drive gave no size or checksum for the file.');
+        $this->mustBeOurs($ref);
+        $this->drive->call('DELETE', '/files/' . rawurlencode($ref));
+        $this->db->executeStatement('DELETE FROM drive_objects WHERE drive_id = ?', [$ref]);
+    }
+
+    public function move(string $ref, Path $to): string
+    {
+        $this->mustBeOurs($ref);
+        $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['name' => $to->name()], array_filter([
+            'addParents' => $this->folderId($to->parent()),
+            'removeParents' => implode(',', $this->parents($ref)),
+        ]));
+
+        return $ref;
+    }
+
+    public function copy(string $ref, Path $to): string
+    {
+        $this->mustBeOurs($ref);
+        $copy = $this->drive->call('POST', '/files/' . rawurlencode($ref) . '/copy', ['name' => $to->name(), 'parents' => [$this->folderId($to->parent())]], ['fields' => 'id']);
+        if (!is_string($copy['id'] ?? null)) {
+            throw new \RuntimeException('Google Drive: the copy gave no id.');
         }
 
-        return $object;
+        return $this->own($copy['id']);
+    }
+
+    public function status(): string
+    {
+        return $this->drive->isConnected() ? 'ok' : 'not connected';
+    }
+
+    // --- The tree, for the scan
+
+    public function root(): ?string
+    {
+        $known = $this->db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = ''");
+        if (is_string($known)) {
+            return $known;
+        }
+        // The one look outside the root: the root itself, by its name in My Drive (made by an
+        // earlier connection, or by the owner). The oldest wins when there are several.
+        $answer = $this->drive->call('GET', '/files', null, [
+            'q' => sprintf("name = '%s' and 'root' in parents and mimeType = '%s' and trashed = false", str_replace("'", "\\'", $this->rootName), self::FOLDER),
+            'fields' => 'files(id)',
+            'orderBy' => 'createdTime',
+            'pageSize' => '1',
+        ]);
+        $found = is_array($answer['files'] ?? null) && is_array($answer['files'][0] ?? null) ? ($answer['files'][0]['id'] ?? null) : null;
+        if (!is_string($found)) {
+            return null;
+        }
+        $this->db->executeStatement("INSERT INTO drive_folders (path, drive_id) VALUES ('', ?) ON CONFLICT (path) DO NOTHING", [$found]);
+
+        return (string) $this->db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = ''");
     }
 
     public function children(string $folderRef): array
     {
+        if ($this->db->fetchOne('SELECT 1 FROM drive_folders WHERE drive_id = ?', [$folderRef]) === false) {
+            throw new OutsideHubFolder($folderRef);
+        }
         $children = [];
         $page = null;
         do {
@@ -112,7 +172,11 @@ final class GoogleDriveStorage implements Storage
             ], static fn (?string $v): bool => $v !== null));
             foreach (is_array($answer['files'] ?? null) ? $answer['files'] : [] as $file) {
                 if (is_array($file) && is_string($file['id'] ?? null)) {
-                    $children[] = self::foreign($file, $file['id']);
+                    $object = self::stored($file, $file['id']);
+                    if (!$object->isFolder()) {
+                        $this->own($object->ref); // found under the root: the hub's from now on
+                    }
+                    $children[] = $object;
                 }
             }
             $page = is_string($answer['nextPageToken'] ?? null) ? $answer['nextPageToken'] : null;
@@ -121,68 +185,73 @@ final class GoogleDriveStorage implements Storage
         return $children;
     }
 
-    public function rootRef(): ?string
-    {
-        $root = $this->db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = ''");
-
-        return is_string($root) ? $root : null;
-    }
-
     public function rememberFolder(Path $directory, string $folderRef): void
     {
-        $this->db->executeStatement('INSERT INTO drive_folders (path, drive_id) VALUES (?, ?) ON CONFLICT (path) DO NOTHING', [$directory->value, $folderRef]);
+        $this->db->executeStatement(
+            'INSERT INTO drive_folders (path, drive_id) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET drive_id = excluded.drive_id',
+            [$directory->value, $folderRef],
+        );
+        // A folder moved or renamed by hand keeps its id: no other path may point to it.
+        $this->db->executeStatement('DELETE FROM drive_folders WHERE drive_id = ? AND path <> ?', [$folderRef, $directory->value]);
+    }
+
+    public function forgetFoldersExcept(array $seen): void
+    {
+        $this->db->executeStatement(
+            "DELETE FROM drive_folders WHERE path <> '' AND NOT (drive_id = ANY(?::text[]))",
+            ['{' . implode(',', array_map(static fn (string $id): string => '"' . addcslashes($id, '"\\') . '"', $seen)) . '}'],
+        );
+    }
+
+    public function whereIs(string $ref): ObjectWhereabouts
+    {
+        $this->mustBeOurs($ref);
+        try {
+            $file = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => 'trashed,parents']);
+        } catch (DriveApiError $e) {
+            if ($e->status === 404) {
+                return ObjectWhereabouts::LeftTheHub; // deleted for good in Drive
+            }
+            throw $e;
+        }
+        $parents = is_array($file['parents'] ?? null) ? array_values(array_filter($file['parents'], 'is_string')) : [];
+        $inHubFolder = $parents !== [] && (int) $this->db->fetchOne('SELECT count(*) FROM drive_folders WHERE drive_id = ANY(?::text[])', ['{' . implode(',', array_map(static fn (string $id): string => '"' . addcslashes($id, '"\\') . '"', $parents)) . '}']) > 0;
+
+        return ($file['trashed'] ?? false) === true && $inHubFolder ? ObjectWhereabouts::Trashed : ObjectWhereabouts::LeftTheHub;
+    }
+
+    // --- Inside the root only
+
+    /** Refuses, before any call to Drive, an object the hub neither created nor found under its root. */
+    private function mustBeOurs(string $ref): void
+    {
+        if ($this->db->fetchOne('SELECT 1 FROM drive_objects WHERE drive_id = ?', [$ref]) === false
+            && $this->db->fetchOne('SELECT 1 FROM drive_folders WHERE drive_id = ?', [$ref]) === false) {
+            throw new OutsideHubFolder($ref);
+        }
+    }
+
+    /** Records an object as the hub's: one it created, or found under its root. */
+    private function own(string $ref): string
+    {
+        $this->db->executeStatement('INSERT INTO drive_objects (drive_id, created_at) VALUES (?, now()) ON CONFLICT DO NOTHING', [$ref]);
+
+        return $ref;
     }
 
     /** @param array<mixed> $file */
-    private static function foreign(array $file, string $ref): ForeignObject
+    private static function stored(array $file, string $ref): StoredObject
     {
         $sha256 = $file['sha256Checksum'] ?? null;
         $size = $file['size'] ?? null;
 
-        return new ForeignObject(
+        return new StoredObject(
             $ref,
             is_string($file['name'] ?? null) ? $file['name'] : $ref,
             is_numeric($size) ? (int) $size : 0,
             is_string($file['mimeType'] ?? null) ? $file['mimeType'] : 'application/octet-stream',
             is_string($sha256) ? $sha256 : '',
         );
-    }
-
-    public function adopt(string $ref, Path $path): string
-    {
-        $folder = $this->folderId($path->parent());
-        $parents = $this->parents($ref);
-        if (in_array($folder, $parents, true)) {
-            return $ref;
-        }
-        try {
-            $this->drive->call('PATCH', '/files/' . rawurlencode($ref), [], array_filter([
-                'addParents' => $folder,
-                'removeParents' => implode(',', $parents),
-            ]));
-        } catch (DriveApiError $e) {
-            if ($e->status !== 403) {
-                throw $e;
-            }
-            // The owner's own folder does not let the service move it: it stays where it is.
-        }
-
-        return $ref;
-    }
-
-    public function delete(string $ref): void
-    {
-        $this->drive->call('DELETE', '/files/' . rawurlencode($ref));
-    }
-
-    public function move(string $ref, Path $to): string
-    {
-        $this->drive->call('PATCH', '/files/' . rawurlencode($ref), ['name' => $to->name()], array_filter([
-            'addParents' => $this->folderId($to->parent()),
-            'removeParents' => implode(',', $this->parents($ref)),
-        ]));
-
-        return $ref;
     }
 
     /** @return list<string> the Drive ids of the object's parent folders */
@@ -193,24 +262,15 @@ final class GoogleDriveStorage implements Storage
         return is_array($current['parents'] ?? null) ? array_values(array_filter($current['parents'], 'is_string')) : [];
     }
 
-    public function copy(string $ref, Path $to): string
-    {
-        $copy = $this->drive->call('POST', '/files/' . rawurlencode($ref) . '/copy', ['name' => $to->name(), 'parents' => [$this->folderId($to->parent())]], ['fields' => 'id']);
-        if (!is_string($copy['id'] ?? null)) {
-            throw new \RuntimeException('Google Drive: the copy gave no id.');
-        }
-
-        return $copy['id'];
-    }
-
-    public function status(): string
-    {
-        return $this->drive->isConnected() ? 'ok' : 'not connected';
-    }
-
     /** The Drive id of a directory (the root folder for null), created when missing. */
     private function folderId(?Path $directory): string
     {
+        if ($directory === null) {
+            $root = $this->root();
+            if ($root !== null) {
+                return $root;
+            }
+        }
         $key = $directory === null ? '' : $directory->value;
         $known = $this->db->fetchOne('SELECT drive_id FROM drive_folders WHERE path = ?', [$key]);
         if (is_string($known)) {

@@ -21,6 +21,8 @@ type File @key(fields: "id") {
   updatedAt: DateTime!
   "Soft delete: set when deleted; the file is purged 30 days later."
   deletedAt: DateTime
+  "False for a deleted file that was moved out of the hub's Google Drive folder or deleted for good in Drive by hand: it cannot be restored through the hub."
+  restorable: Boolean!
 }
 
 type FileConnection {
@@ -58,8 +60,19 @@ type DriveConnection {
   connectedAt: DateTime
   "The last error talking to Google, if the latest call failed."
   lastError: String
-  "The owner picked the hub's root folder in Google's file picker: files added there by hand can be found (scanDrive)."
-  rootGranted: Boolean!
+  "When the hub's Drive folder was last scanned for changes made by hand (every hour, or scanDrive)."
+  lastScanAt: DateTime
+  "What the last scan changed."
+  lastScan: DriveScan
+}
+
+"What a scan of the hub's Drive folder changed."
+type DriveScan {
+  added: Int!
+  moved: Int!
+  removed: Int!
+  restored: Int!
+  skipped: Int!
 }
 
 type FilePayload {
@@ -73,30 +86,17 @@ type DeleteDirectoryPayload {
   userErrors: [UserError!]!
 }
 
-"Owner only, Google Drive storage only: what Google's file picker in the admin app needs."
-type DrivePicker {
-  "A short-lived access token (scope drive.file) for the picker; the refresh token stays in the service."
-  accessToken: String!
-  expiresAt: DateTime!
-}
-
-"One item picked in Drive: the files it added (one for a file; a folder's files), or why not."
-type AddedFromDrive {
-  driveFileId: ID!
-  files: [File!]!
-  userErrors: [UserError!]!
-}
-
 type ScanDrivePayload {
-  "Files found in the hub's Drive folders that the hub did not know (added there by hand), now registered."
+  "Files found in the hub's Drive folder that the hub did not know (added there by hand), now registered."
   added: [File!]!
-  "Files left out: Google Docs files, names that are taken or not valid as paths, files directly in the root folder."
+  "Files moved or renamed in Drive by hand, moved here too."
+  moved: Int!
+  "Files trashed, deleted or moved out of the hub's folder in Drive by hand, deleted here."
+  removed: Int!
+  "Deleted files taken out of Drive's trash by hand, restored here."
+  restored: Int!
+  "Left out: Google Docs files (no file to keep), files directly in the root folder, names that are not valid paths, paths another file holds."
   skipped: Int!
-  userErrors: [UserError!]!
-}
-
-type AddFromDrivePayload {
-  added: [AddedFromDrive!]!
   userErrors: [UserError!]!
 }
 
@@ -115,22 +115,18 @@ type Query {
   "Soft-deleted files, most recently created first; restorable for 30 days, then purged."
   deletedFiles(first: Int = 20, after: String): FileConnection!
   drive: DriveConnection!
-  "Owner only: for Google's file picker (\"Add from Drive\"); null unless the files are in a connected Google Drive."
-  drivePicker: DrivePicker
 }
 
 type Mutation {
   "Soft delete (restorable for 30 days)."
   deleteFile(id: ID!): FilePayload!
-  "Undo a delete, when no other file took the path meanwhile."
+  "Undo a delete, when no other file took the path meanwhile (refused, LEFT_STORAGE, for a file moved out of the hub's Drive folder or deleted for good in Drive by hand)."
   restoreFile(id: ID!): FilePayload!
-  "Soft-deletes every file in a directory (restorable one by one) and forgets the directory. Refused (FOLDER_HAS_FOREIGN_FILES) when its Drive folder holds files added in Drive by hand."
+  "Soft-deletes every file in a directory (restorable one by one) and forgets the directory. Refused (FOLDER_HAS_FOREIGN_FILES) in the rare case Drive will not let the hub trash its folder (a file in it someone else owns)."
   deleteDirectory(path: String!): DeleteDirectoryPayload!
-  "Owner only: records what was picked in Google's file picker (which gave the service access to it) in a directory of the hub. A file: under its Drive name, moved into the hub's folder in Drive where Drive allows. A folder: its files under <directory>/<folder name>/, left in place. The hub's own root folder: granted as a whole, then scanned (scanDrive)."
-  addFromDrive(driveFileIds: [ID!]!, directory: String!): AddFromDrivePayload!
-  "Owner only: registers files in the hub's Drive folders that the hub does not know yet (added by hand), as far as Drive lets the service see them."
+  "Owner only: scans the hub's Drive folder now for what was changed there by hand (the worker does it every hour): new files registered, moved ones moved, trashed or removed ones deleted, ones taken out of Drive's trash restored. Nothing for the local stand-in."
   scanDrive: ScanDrivePayload!
-  "Owner only: connects Google Drive with the code from Google's consent screen (scope drive.file, offline access, PKCE)."
+  "Owner only: connects Google Drive with the code from Google's consent screen (full Drive access, scope `drive`; offline access, PKCE). Refused (GOOGLE_REFUSED) when Google granted less."
   connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveConnectionPayload!
   "Owner only: forgets the Google Drive connection (the files stay in Drive)."
   disconnectGoogleDrive: DriveConnectionPayload!

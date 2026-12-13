@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Storage;
 
 /**
- * An object in the storage the service did not create: a file or folder the owner picked in
- * Drive, or one found in a granted folder. A folder has no size or checksum; a Google Docs file
+ * An object found in the hub's folder in the storage (Drive) by a scan: a folder, or a file the
+ * owner may have put there by hand. A folder has no size or checksum; a Google Docs file
  * (`application/vnd.google-apps.*`) has no bytes and cannot be kept.
  */
-final class ForeignObject
+final class StoredObject
 {
     public const FOLDER = 'application/vnd.google-apps.folder';
 

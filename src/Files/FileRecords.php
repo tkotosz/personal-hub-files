@@ -169,6 +169,8 @@ final class FileRecords
             'createdAt' => self::time($row['created_at']),
             'updatedAt' => self::time($row['updated_at']),
             'deletedAt' => self::time($row['deleted_at']),
+            // Moved out of the hub's Drive folder or deleted for good in Drive by hand: gone.
+            'restorable' => ($row['left_storage_at'] ?? null) === null,
         ];
     }
 

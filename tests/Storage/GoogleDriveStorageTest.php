@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Storage;
 
+use App\Access\AccessRules;
+use App\Files\FileRecords;
+use App\Files\Files;
 use App\Files\Path;
 use App\Storage\ByteRange;
 use App\Storage\GoogleDrive\DriveClient;
@@ -12,11 +15,13 @@ use App\Storage\GoogleDrive\GoogleDriveStorage;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpClient\HttpClient;
+use Tkotosz\CloudEventsOutbox\EventRecorder;
 
 /**
  * Against the real Google Drive, only when DRIVE_TEST_CLIENT_ID, DRIVE_TEST_CLIENT_SECRET and
- * DRIVE_TEST_REFRESH_TOKEN are set (`make test-drive`). Works under a root folder of its own,
- * `personal-hub-spike`, and deletes it at the end.
+ * DRIVE_TEST_REFRESH_TOKEN are set (`make test-drive`; a refresh token with full Drive access,
+ * scope `drive`). Works under a root folder of its own, `personal-hub-test-k`, never anywhere
+ * else, and deletes it at the end.
  */
 final class GoogleDriveStorageTest extends KernelTestCase
 {
@@ -34,7 +39,7 @@ final class GoogleDriveStorageTest extends KernelTestCase
         $connection = new DriveConnection($db, base64_encode(random_bytes(32)));
         $connection->save($refreshToken, null);
         $drive = new DriveClient(HttpClient::create(), $connection, $clientId, $clientSecret);
-        $storage = new GoogleDriveStorage($drive, $db, 'personal-hub-spike');
+        $storage = new GoogleDriveStorage($drive, $db, 'personal-hub-test-k');
         $local = (string) tempnam(sys_get_temp_dir(), 'drive');
         try {
             // 20 MiB and a bit: more than one 16 MiB chunk of the resumable upload.
@@ -60,6 +65,18 @@ final class GoogleDriveStorageTest extends KernelTestCase
             $storage->untrash($ref, $moved);
             $storage->delete($copy);
             self::assertSame('ok', $storage->status());
+
+            // The scan: a file added "by hand" (straight through the Drive API, as the Drive app
+            // would) into the hub's folder is found; one moved out of the folder is gone.
+            $container = self::getContainer();
+            $files = new Files($db, $storage, $container->get(FileRecords::class), $container->get(AccessRules::class), $container->get(EventRecorder::class), $connection, $storage);
+            $files->scan();
+            $folder = (string) $db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = 'test/moved'");
+            file_put_contents($local, 'added by hand');
+            $hand = ['id' => $drive->upload($local, 'text/plain', ['name' => 'by hand.txt', 'parents' => [$folder]], null)];
+            $scan = $files->scan();
+            self::assertSame(['test/moved/by hand.txt'], array_column($scan['added'], 'path'));
+            self::assertSame($hand['id'], $db->fetchOne("SELECT storage_ref FROM files WHERE path = 'test/moved/by hand.txt'"));
         } finally {
             unlink($local);
             $root = $db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = ''");

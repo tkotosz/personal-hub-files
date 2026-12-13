@@ -7,14 +7,15 @@ namespace App\Storage;
 use App\Files\Path;
 
 /**
- * The storage cannot remove a directory's folder because the owner put files into it by hand
- * (in the Drive app): with scope drive.file the service may not touch those, and Drive refuses
- * to trash a folder whose files it may not trash.
+ * Drive refuses to trash a directory's folder because a file in it may not be touched by the
+ * service. With full Drive access this should not happen for the owner's own files; it still can
+ * for a file someone else owns and shared into the folder. Kept as a clear error rather than a
+ * generic one.
  */
 final class FolderHasForeignFiles extends \RuntimeException
 {
     public function __construct(public readonly Path $directory)
     {
-        parent::__construct(sprintf('The folder "%s" holds files added in Google Drive by hand, which the hub may not touch; move or delete those in Drive first.', $directory->value));
+        parent::__construct(sprintf('Google Drive refused to delete the folder "%s": it holds a file the hub may not change (for example one someone else owns); move or delete that file in Drive first.', $directory->value));
     }
 }

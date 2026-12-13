@@ -15,8 +15,9 @@ and the file route on the admin address. personal-hub's `contract/files.md` is t
 - `make lint` — PHPStan.
 - `make test-drive` — the Google Drive adapter against the real Drive, with
   `DRIVE_TEST_CLIENT_ID`, `DRIVE_TEST_CLIENT_SECRET`, `DRIVE_TEST_REFRESH_TOKEN` in the
-  environment (an OAuth client with scope `drive.file` and a refresh token for it). It works in
-  a folder `personal-hub-spike` of its own and deletes it at the end.
+  environment (an OAuth client and a refresh token with full Drive access, scope `drive`). It
+  works in a folder `personal-hub-test-k` of its own, never anywhere else, and deletes it at the
+  end.
 - `make serve` — the service on http://127.0.0.1:58100 (local-disk storage), for trying the HTTP
   API or for another repository's tests; tokens come from `SERVICE_TOKEN_SECRET` in
   `compose.dev.yaml` (personal-hub's `bin/service-token` with that secret makes them).
@@ -36,8 +37,10 @@ The files screens are in personal-hub's admin app (services have no UI).
   from the platform's `var/access/files.json`).
 - `src/Files/`: paths, the write side (`Files`), the read side (`FileRecords`), the purge.
 - `src/Storage/`: the storage port and its adapters: `LocalDiskStorage`, `GoogleDrive/` (plain
-  HTTP calls to the Drive API, scope `drive.file`; the database keeps path → Drive id),
-  `ReadCache` (Drive content on the cache volume, by sha256).
+  HTTP calls to the Drive API, full access, scope `drive`; the database keeps path → Drive id;
+  also the `StorageTree` the scan walks), `ReadCache` (Drive content on the cache volume, by
+  sha256).
+- `src/Scan/`: the hourly scan of the hub's Drive folder on the worker (scheduler `drive`).
 - `src/Http/`: the HTTP API (`FilesController`), GraphQL, health and metrics.
 - `schema/admin.graphql`: the admin subgraph (no public one).
 - `compose.yaml`: on the platform's network, with the subgraph, metrics and file route labels;
@@ -56,11 +59,15 @@ The files screens are in personal-hub's admin app (services have no UI).
 - Configuration comes from environment variables only; secrets never go into git. Real
   personal files never go into tests or fixtures.
 - Pin exact image and package versions.
-- Files the owner puts into the hub's Drive folders by hand are invisible to the service (scope
-  `drive.file`) and block trashing their folder: `deleteDirectory` answers
-  `folder_has_foreign_files` and deletes nothing. "Add from Drive" (`addFromDrive`, the admin
-  app's picker) is how such files join: a picked file, a picked folder's files (left in place),
-  or the hub's own root folder, which marks it granted and runs `scanDrive` (it registers what
-  Drive lets the service see under the root; whether a picked folder grants files added later
-  depends on Google's `drive.item` scope, which the connection asks for besides `drive.file`). Tests for Drive behavior run against
+- Full Drive access, but **only inside the hub's root folder** (`personal-hub`): the service
+  touches a Drive object only when it created it or a scan found it under the root
+  (`drive_objects`, `drive_folders`); anything else is refused before any call to Drive
+  (`OutsideHubFolder`, tested). The one look outside: finding the root folder by its name in My
+  Drive (after a reconnect, or one the owner made).
+- What the owner changes by hand in the hub's folder (files added, moved, renamed, trashed,
+  deleted, moved out; folders made) is brought in by the scan (`Files::scan`): hourly on the
+  worker, and `scanDrive`. A file moved out of the folder or deleted for good in Drive is deleted
+  here and not restorable (`left_storage_at`; the purge leaves Drive alone for it).
+- `folder_has_foreign_files` stays as a clear error for the rare folder Drive will not let the
+  service trash (a file someone else owns in it). Tests for Drive behavior run against
   `tests/Support/FakeDrive.php`, whose answers follow the real Drive's.

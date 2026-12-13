@@ -6,11 +6,12 @@ namespace App\Files;
 
 use App\Access\AccessRules;
 use App\Access\Caller;
-use App\Storage\CannotAdopt;
 use App\Storage\FolderHasForeignFiles;
-use App\Storage\ForeignObject;
 use App\Storage\GoogleDrive\DriveConnection;
+use App\Storage\ObjectWhereabouts;
 use App\Storage\Storage;
+use App\Storage\StorageTree;
+use App\Storage\StoredObject;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Uid\Uuid;
 use Tkotosz\CloudEventsOutbox\EventRecorder;
@@ -29,6 +30,7 @@ final class Files
         private readonly AccessRules $access,
         private readonly EventRecorder $events,
         private readonly DriveConnection $drive,
+        private readonly StorageTree $tree,
     ) {
     }
 
@@ -103,6 +105,9 @@ final class Files
         $file = $this->records->findById($id);
         if ($file === null || $file['deletedAt'] === null) {
             throw FilesError::notFound('Deleted file');
+        }
+        if ($file['restorable'] !== true) {
+            throw FilesError::leftStorage((string) $file['path']);
         }
         $path = Path::parseFile((string) $file['path']) ?? throw FilesError::invalidPath((string) $file['path']);
         $this->mayWrite($caller, $path);
@@ -217,127 +222,160 @@ final class Files
     }
 
     /**
-     * "Add from Drive": records what the owner picked in Google's file picker (which gave the
-     * service access to it) in a directory of the hub.
-     * - A file: under its Drive name, moved into the hub's folder in Drive where Drive allows.
-     * - A folder: everything in it the service may see, under `<directory>/<folder name>/…`,
-     *   left where it is in Drive.
-     * - The hub's own root folder (`personal-hub`): the owner granted all of it; it is scanned
-     *   (scanDrive) and stays granted.
-     * Whatever cannot be added is reported per picked item; the rest still is.
+     * Owner only: the scan, now (the worker runs it every hour too).
      *
-     * @param list<string> $driveIds
-     * @return list<array{files: list<array<string, mixed>>, driveId: string, error: ?FilesError}>
-     */
-    public function addFromDrive(Caller $caller, array $driveIds, Path $directory): array
-    {
-        if (!$caller->isOwner()) {
-            throw FilesError::forbidden($directory->folder());
-        }
-        $this->mayWrite($caller, $directory);
-        $results = [];
-        foreach ($driveIds as $driveId) {
-            try {
-                $results[] = ['files' => $this->addOneFromDrive($directory, $driveId), 'driveId' => $driveId, 'error' => null];
-            } catch (FilesError $error) {
-                $results[] = ['files' => [], 'driveId' => $driveId, 'error' => $error];
-            }
-        }
-
-        return $results;
-    }
-
-    /**
-     * Registers every file under the hub's root folder in Drive that the service may see and does
-     * not know yet (files the owner added by hand, once the root folder is granted), at the path
-     * its folders give it; Drive folders the hub does not know become its directories.
-     *
-     * @return array{added: list<array<string, mixed>>, skipped: int}
+     * @return array{added: list<array<string, mixed>>, moved: int, removed: int, restored: int, skipped: int}
      */
     public function scanDrive(Caller $caller): array
     {
         if (!$caller->isOwner()) {
             throw FilesError::forbidden('*');
         }
-        $root = $this->storage->rootRef() ?? throw FilesError::notSupported('There is no Google Drive folder of the hub yet (nothing has been stored in Drive).');
-        $added = [];
-        $skipped = 0;
-        try {
-            $this->scanFolder($root, null, true, $added, $skipped);
-        } catch (CannotAdopt $e) {
-            throw FilesError::notSupported($e->getMessage());
-        }
 
-        return ['added' => $added, 'skipped' => $skipped];
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function addOneFromDrive(Path $directory, string $driveId): array
-    {
-        try {
-            $foreign = $this->storage->describeForeign($driveId);
-        } catch (CannotAdopt $e) {
-            throw FilesError::notSupported($e->getMessage());
-        }
-        if ($foreign->isFolder() && $foreign->ref === $this->storage->rootRef()) {
-            $this->drive->grantRoot();
-
-            return $this->scanDrive(Caller::owner())['added'];
-        }
-        if ($foreign->isFolder()) {
-            $target = self::childPath($directory, $foreign->name);
-            $added = [];
-            $skipped = 0;
-            try {
-                $this->scanFolder($foreign->ref, $target, false, $added, $skipped);
-            } catch (CannotAdopt $e) {
-                throw FilesError::notSupported($e->getMessage());
-            }
-
-            return $added;
-        }
-        if ($this->knownRef($driveId)) {
-            throw FilesError::conflict('This Drive file is in the hub already.');
-        }
-        $path = self::childPath($directory, $foreign->name);
-        $this->makeRoom($path, false);
-
-        return [$this->register($path, $foreign, $this->storage->adopt($driveId, $path))];
+        return $this->scan();
     }
 
     /**
-     * Walks a Drive folder: files the hub does not know are registered under `$directory` (in
-     * place in Drive); subfolders follow. `$mirror`: the folder is the hub's own tree (the root
-     * scan), so its folders are remembered as the hub's directories.
+     * Brings the hub's records in line with what the owner changed by hand in the hub's folder
+     * in the storage (Google Drive; nothing for the local disk):
+     * - a file the hub does not know: registered at the path its folders give it (created);
+     * - a known file at another path (moved or renamed in Drive): moved, unless another file
+     *   holds that path (skipped);
+     * - a known file not found any more: deleted. Restorable when it is in Drive's trash inside
+     *   the hub's folder; when it was moved out of the folder or deleted for good, the record
+     *   says so (`left_storage_at`) and it cannot be restored through the hub;
+     * - a file deleted in the hub that is back in the folder (taken out of Drive's trash by
+     *   hand): restored, when its path is free;
+     * - Drive folders the hub does not know: its directories; folders gone: forgotten.
+     * Skipped: Google Docs files (no bytes), files directly in the root folder (no folder), names
+     * that are not valid paths, a path another file holds.
      *
-     * @param list<array<string, mixed>> $added
+     * @return array{added: list<array<string, mixed>>, moved: int, removed: int, restored: int, skipped: int}
      */
-    private function scanFolder(string $folderRef, ?Path $directory, bool $mirror, array &$added, int &$skipped): void
+    public function scan(): array
     {
-        foreach ($this->storage->children($folderRef) as $child) {
-            $path = $directory === null ? Path::parse($this->safeName($child->name)) : self::childPathOrNull($directory, $child->name);
-            if ($path === null) {
+        $result = ['added' => [], 'moved' => 0, 'removed' => 0, 'restored' => 0, 'skipped' => 0];
+        $root = $this->tree->root();
+        if ($root === null) {
+            return $result;
+        }
+        /** @var array<string, array{Path, StoredObject}> $seen */
+        $seen = [];
+        $folders = [$root];
+        $this->walk($root, null, $seen, $folders, $result['skipped']);
+        $this->tree->forgetFoldersExcept($folders);
+
+        foreach ($this->db->fetchAllAssociative('SELECT * FROM files WHERE deleted_at IS NULL') as $row) {
+            $file = FileRecords::file($row);
+            $ref = (string) $file['storageRef'];
+            if (isset($seen[$ref])) {
+                $path = $seen[$ref][0];
+                unset($seen[$ref]);
+                if ($path->value === $file['path']) {
+                    continue;
+                }
+                if ($this->records->findByPath($path) !== null) {
+                    $result['skipped']++;
+                    continue;
+                }
+                $this->moveRecord((string) $file['id'], (string) $file['path'], $path);
+                $result['moved']++;
+                continue;
+            }
+            $this->markGone($file, $this->tree->whereIs($ref));
+            $result['removed']++;
+        }
+
+        foreach ($seen as $ref => [$path, $object]) {
+            if ($this->records->findByPath($path) !== null || $this->records->directoryExists($path)) {
+                $result['skipped']++;
+                continue;
+            }
+            $deleted = $this->db->fetchOne('SELECT id FROM files WHERE storage_ref = ? AND deleted_at IS NOT NULL AND left_storage_at IS NULL ORDER BY deleted_at DESC LIMIT 1', [$ref]);
+            if (is_string($deleted)) {
+                $this->restoreRecord($deleted, $path);
+                $result['restored']++;
+                continue;
+            }
+            $result['added'][] = $this->register($path, $object, $ref);
+        }
+        $this->drive->recordScan([
+            'added' => count($result['added']), 'moved' => $result['moved'], 'removed' => $result['removed'],
+            'restored' => $result['restored'], 'skipped' => $result['skipped'],
+        ]);
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, array{Path, StoredObject}> $seen
+     * @param list<string> $folders
+     */
+    private function walk(string $folderRef, ?Path $directory, array &$seen, array &$folders, int &$skipped): void
+    {
+        foreach ($this->tree->children($folderRef) as $child) {
+            $name = trim(str_replace(['/', '\\'], '-', $child->name));
+            if ($child->isFolder()) {
+                $path = Path::parse($directory === null ? $name : $directory->value . '/' . $name);
+                if ($path === null) {
+                    $skipped++;
+                    continue;
+                }
+                $this->tree->rememberFolder($path, $child->ref);
+                $folders[] = $child->ref;
+                foreach ([...$path->ancestors(), $path] as $known) {
+                    $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$known->value]);
+                }
+                $this->walk($child->ref, $path, $seen, $folders, $skipped);
+                continue;
+            }
+            $path = $directory === null ? null : Path::parseFile($directory->value . '/' . $name);
+            if ($path === null || !$child->isKeepable() || in_array($path->value, array_map(static fn (array $s): string => $s[0]->value, $seen), true)) {
                 $skipped++;
                 continue;
             }
-            if ($child->isFolder()) {
-                if ($mirror) {
-                    $this->storage->rememberFolder($path, $child->ref);
-                }
-                $this->scanFolder($child->ref, $path, $mirror, $added, $skipped);
-                continue;
-            }
-            if ($directory === null || !$child->isKeepable() || $this->knownRef($child->ref)
-                || $this->records->findByPath($path) !== null || $this->records->directoryExists($path)) {
-                $skipped += $this->knownRef($child->ref) ? 0 : 1;
-                continue;
-            }
-            $added[] = $this->register($path, $child, $child->ref);
+            $seen[$child->ref] = [$path, $child];
         }
     }
 
+    private function moveRecord(string $id, string $from, Path $to): void
+    {
+        foreach ($to->ancestors() as $ancestor) {
+            $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$ancestor->value]);
+        }
+        $this->db->transactional(function (Connection $db) use ($id, $from, $to): void {
+            $db->executeStatement('UPDATE files SET path = ?, folder = ?, updated_at = now() WHERE id = ?', [$to->value, $to->folder(), $id]);
+            $this->events->record('files.file.moved', $id, ['id' => $id, 'path' => $to->value, 'from' => $from]);
+        });
+    }
+
+    /** @param array<string, mixed> $file */
+    private function markGone(array $file, ObjectWhereabouts $where): void
+    {
+        $id = (string) $file['id'];
+        $this->db->transactional(function (Connection $db) use ($id, $file, $where): void {
+            $db->executeStatement(
+                'UPDATE files SET deleted_at = now(), left_storage_at = CASE WHEN ? THEN now() END WHERE id = ?',
+                [$where === ObjectWhereabouts::LeftTheHub, $id],
+                [\Doctrine\DBAL\ParameterType::BOOLEAN],
+            );
+            $this->events->record('files.file.deleted', $id, ['id' => $id, 'path' => $file['path']]);
+        });
+    }
+
+    private function restoreRecord(string $id, Path $path): void
+    {
+        foreach ($path->ancestors() as $ancestor) {
+            $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$ancestor->value]);
+        }
+        $this->db->transactional(function (Connection $db) use ($id, $path): void {
+            $db->executeStatement('UPDATE files SET deleted_at = NULL, path = ?, folder = ?, updated_at = now() WHERE id = ?', [$path->value, $path->folder(), $id]);
+            $this->events->record('files.file.restored', $id, ['id' => $id, 'path' => $path->value]);
+        });
+    }
+
     /** @return array<string, mixed> */
-    private function register(Path $path, ForeignObject $object, string $ref): array
+    private function register(Path $path, StoredObject $object, string $ref): array
     {
         foreach ($path->ancestors() as $ancestor) {
             $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$ancestor->value]);
@@ -352,26 +390,6 @@ final class Files
         });
 
         return $this->found($id);
-    }
-
-    private function knownRef(string $ref): bool
-    {
-        return $this->db->fetchOne('SELECT id FROM files WHERE storage_ref = ? AND deleted_at IS NULL', [$ref]) !== false;
-    }
-
-    private function safeName(string $name): string
-    {
-        return trim(str_replace(['/', '\\'], '-', $name));
-    }
-
-    private static function childPathOrNull(Path $directory, string $name): ?Path
-    {
-        return Path::parseFile($directory->value . '/' . trim(str_replace(['/', '\\'], '-', $name)));
-    }
-
-    private static function childPath(Path $directory, string $name): Path
-    {
-        return self::childPathOrNull($directory, $name) ?? throw FilesError::invalidPath($directory->value . '/' . $name);
     }
 
     public function mayRead(Caller $caller, Path $path): void
