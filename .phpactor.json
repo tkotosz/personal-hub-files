@@ -1,0 +1,11 @@
+{
+    "$schema": "/home/tkotosz/.vscode/extensions/phpactor.vscode-phpactor-1.7.10/vendor/phpactor/phpactor/phpactor.schema.json",
+    "language_server_phpstan.enabled": true,
+    "symfony.enabled": true,
+    "indexer.exclude_patterns": [
+        "/vendor/**/Tests/**/*",
+        "/vendor/**/tests/**/*",
+        "/var/cache/**/*",
+        "/vendor/composer/**/*"
+    ]
+}

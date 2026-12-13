@@ -50,6 +50,21 @@ interface Storage
     public function describeForeign(string $ref): ForeignObject;
 
     /**
+     * The objects directly in a folder the storage holds (a folder picked in Drive, or a folder
+     * of the hub's own), as far as the service may see them.
+     *
+     * @return list<ForeignObject>
+     * @throws CannotAdopt
+     */
+    public function children(string $folderRef): array;
+
+    /** The reference of the hub's own root folder, where the storage has one (Drive); null otherwise. */
+    public function rootRef(): ?string;
+
+    /** Remembers that a directory of the hub is this existing folder of the storage (found by a scan). */
+    public function rememberFolder(Path $directory, string $folderRef): void;
+
+    /**
      * Takes over such an object for `$path`: puts it into the path's folder where the storage
      * allows (in Drive, only when the owner's own folder lets the service move it; otherwise it
      * stays where the owner keeps it). Returns the object's reference.

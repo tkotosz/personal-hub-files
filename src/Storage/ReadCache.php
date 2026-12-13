@@ -79,6 +79,21 @@ final class ReadCache implements Storage
         return $this->storage->adopt($ref, $path);
     }
 
+    public function children(string $folderRef): array
+    {
+        return $this->storage->children($folderRef);
+    }
+
+    public function rootRef(): ?string
+    {
+        return $this->storage->rootRef();
+    }
+
+    public function rememberFolder(Path $directory, string $folderRef): void
+    {
+        $this->storage->rememberFolder($directory, $folderRef);
+    }
+
     public function delete(string $ref): void
     {
         $this->storage->delete($ref);

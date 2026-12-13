@@ -55,12 +55,18 @@ final class DriveConnection
         $this->db->executeStatement('UPDATE drive_connection SET last_error = ? WHERE id = 1', [$error === null ? null : mb_substr($error, 0, 500)]);
     }
 
-    /** @return array{connected: bool, account: ?string, connectedAt: ?string, lastError: ?string} */
+    /** The owner picked the hub's root folder in Google's file picker: the hub may see all of it. */
+    public function grantRoot(): void
+    {
+        $this->db->executeStatement('UPDATE drive_connection SET root_granted_at = now() WHERE id = 1');
+    }
+
+    /** @return array{connected: bool, account: ?string, connectedAt: ?string, lastError: ?string, rootGranted: bool} */
     public function status(): array
     {
-        $row = $this->db->fetchAssociative('SELECT account, connected_at, last_error FROM drive_connection WHERE id = 1');
+        $row = $this->db->fetchAssociative('SELECT account, connected_at, last_error, root_granted_at FROM drive_connection WHERE id = 1');
         if ($row === false) {
-            return ['connected' => false, 'account' => null, 'connectedAt' => null, 'lastError' => null];
+            return ['connected' => false, 'account' => null, 'connectedAt' => null, 'lastError' => null, 'rootGranted' => false];
         }
 
         return [
@@ -68,6 +74,7 @@ final class DriveConnection
             'account' => is_string($row['account']) ? $row['account'] : null,
             'connectedAt' => (new \DateTimeImmutable((string) $row['connected_at']))->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z'),
             'lastError' => is_string($row['last_error']) ? $row['last_error'] : null,
+            'rootGranted' => $row['root_granted_at'] !== null,
         ];
     }
 

@@ -58,6 +58,8 @@ type DriveConnection {
   connectedAt: DateTime
   "The last error talking to Google, if the latest call failed."
   lastError: String
+  "The owner picked the hub's root folder in Google's file picker: files added there by hand can be found (scanDrive)."
+  rootGranted: Boolean!
 }
 
 type FilePayload {
@@ -78,10 +80,18 @@ type DrivePicker {
   expiresAt: DateTime!
 }
 
-"One file picked in Drive: added, or why not."
+"One item picked in Drive: the files it added (one for a file; a folder's files), or why not."
 type AddedFromDrive {
   driveFileId: ID!
-  file: File
+  files: [File!]!
+  userErrors: [UserError!]!
+}
+
+type ScanDrivePayload {
+  "Files found in the hub's Drive folders that the hub did not know (added there by hand), now registered."
+  added: [File!]!
+  "Files left out: Google Docs files, names that are taken or not valid as paths, files directly in the root folder."
+  skipped: Int!
   userErrors: [UserError!]!
 }
 
@@ -116,8 +126,10 @@ type Mutation {
   restoreFile(id: ID!): FilePayload!
   "Soft-deletes every file in a directory (restorable one by one) and forgets the directory. Refused (FOLDER_HAS_FOREIGN_FILES) when its Drive folder holds files added in Drive by hand."
   deleteDirectory(path: String!): DeleteDirectoryPayload!
-  "Owner only: records files picked in Google Drive (Google's file picker gave the service access to them) in a directory of the hub, each under its Drive name; moves them into the hub's folder in Drive where Drive allows, otherwise they stay where they are."
+  "Owner only: records what was picked in Google's file picker (which gave the service access to it) in a directory of the hub. A file: under its Drive name, moved into the hub's folder in Drive where Drive allows. A folder: its files under <directory>/<folder name>/, left in place. The hub's own root folder: granted as a whole, then scanned (scanDrive)."
   addFromDrive(driveFileIds: [ID!]!, directory: String!): AddFromDrivePayload!
+  "Owner only: registers files in the hub's Drive folders that the hub does not know yet (added by hand), as far as Drive lets the service see them."
+  scanDrive: ScanDrivePayload!
   "Owner only: connects Google Drive with the code from Google's consent screen (scope drive.file, offline access, PKCE)."
   connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveConnectionPayload!
   "Owner only: forgets the Google Drive connection (the files stay in Drive)."

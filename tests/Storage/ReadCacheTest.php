@@ -101,6 +101,20 @@ final class CountingStorage implements Storage
         return $this->inner->adopt($ref, $path);
     }
 
+    public function children(string $folderRef): array
+    {
+        return $this->inner->children($folderRef);
+    }
+
+    public function rootRef(): ?string
+    {
+        return $this->inner->rootRef();
+    }
+
+    public function rememberFolder(Path $directory, string $folderRef): void
+    {
+    }
+
     public function delete(string $ref): void
     {
         $this->inner->delete($ref);

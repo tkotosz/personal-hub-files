@@ -59,5 +59,8 @@ The files screens are in personal-hub's admin app (services have no UI).
 - Files the owner puts into the hub's Drive folders by hand are invisible to the service (scope
   `drive.file`) and block trashing their folder: `deleteDirectory` answers
   `folder_has_foreign_files` and deletes nothing. "Add from Drive" (`addFromDrive`, the admin
-  app's picker) is how such files join. Tests for Drive behavior run against
+  app's picker) is how such files join: a picked file, a picked folder's files (left in place),
+  or the hub's own root folder, which marks it granted and runs `scanDrive` (it registers what
+  Drive lets the service see under the root; whether a picked folder grants files added later
+  depends on Google's `drive.item` scope, which the connection asks for besides `drive.file`). Tests for Drive behavior run against
   `tests/Support/FakeDrive.php`, whose answers follow the real Drive's.

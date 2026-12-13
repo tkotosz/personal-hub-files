@@ -123,7 +123,7 @@ final class FileSchemaTest extends KernelTestCase
 
     public function testOnTheLocalDiskThereIsNoDriveToAddFromAndNoPicker(): void
     {
-        $result = $this->query(Caller::owner(), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "owner-notes") { added { file { id } userErrors { code message } } userErrors { code } } }');
+        $result = $this->query(Caller::owner(), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "owner-notes") { added { files { id } userErrors { code message } } userErrors { code } } }');
         self::assertSame('NOT_SUPPORTED', $result['data']['addFromDrive']['added'][0]['userErrors'][0]['code']);
         self::assertNull($this->query(Caller::owner(), '{ drivePicker { accessToken } }')['data']['drivePicker']);
         $denied = $this->query(Caller::service('wornways'), 'mutation { addFromDrive(driveFileIds: ["abc"], directory: "wornways") { added { driveFileId } userErrors { code } } }');

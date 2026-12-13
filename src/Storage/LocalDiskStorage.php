@@ -65,6 +65,20 @@ final class LocalDiskStorage implements Storage
         throw new CannotAdopt('Files are on the local disk here: there is no Google Drive to add from.');
     }
 
+    public function children(string $folderRef): array
+    {
+        throw new CannotAdopt('Files are on the local disk here: there is no Google Drive to add from.');
+    }
+
+    public function rootRef(): ?string
+    {
+        return null;
+    }
+
+    public function rememberFolder(Path $directory, string $folderRef): void
+    {
+    }
+
     public function delete(string $ref): void
     {
         if (is_file($this->file($ref))) {

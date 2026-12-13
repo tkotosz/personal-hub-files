@@ -17,6 +17,8 @@ final class FakeDrive
 {
     /** @var array<string, array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, foreign: bool, movable: bool}> */
     public array $files = [];
+    /** @var list<string> folders the owner granted with drive.item (picked as a folder): their contents are visible */
+    public array $granted = [];
     /** @var array<string, array<string, mixed>> */
     private array $sessions = [];
     private int $next = 0;
@@ -42,6 +44,57 @@ final class FakeDrive
         $this->files[$id] = ['name' => $name, 'mimeType' => 'text/plain', 'parents' => [$folderId], 'trashed' => false, 'size' => 1, 'sha256' => hash('sha256', 'x'), 'foreign' => true, 'movable' => false];
 
         return $id;
+    }
+
+    /** An owner's folder somewhere in their Drive. */
+    public function ownersFolder(string $name, string $parent = 'owners-folder'): string
+    {
+        $id = 'own-dir-' . ++$this->next;
+        $this->files[$id] = ['name' => $name, 'mimeType' => 'application/vnd.google-apps.folder', 'parents' => [$parent], 'trashed' => false, 'size' => 0, 'sha256' => '', 'foreign' => false, 'movable' => false];
+
+        return $id;
+    }
+
+    /** A file the owner keeps in one of their folders (visible to the service only through a grant). */
+    public function ownersFileIn(string $folderId, string $name, string $content): string
+    {
+        $id = 'own-' . ++$this->next;
+        $this->files[$id] = ['name' => $name, 'mimeType' => 'text/plain', 'parents' => [$folderId], 'trashed' => false, 'size' => strlen($content), 'sha256' => hash('sha256', $content), 'foreign' => true, 'movable' => false];
+
+        return $id;
+    }
+
+    /** Whether the service may see a file: its own, or inside a folder the owner granted. */
+    private function visible(string $id): bool
+    {
+        $file = $this->files[$id] ?? null;
+        if ($file === null) {
+            return false;
+        }
+        if (!$file['foreign'] || in_array($id, $this->granted, true)) {
+            return true;
+        }
+        foreach ($file['parents'] as $parent) {
+            if (in_array($parent, $this->granted, true) || (isset($this->files[$parent]) && $this->files[$parent]['foreign'] === false && $this->grantedAbove($parent))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function grantedAbove(string $id): bool
+    {
+        if (in_array($id, $this->granted, true)) {
+            return true;
+        }
+        foreach ($this->files[$id]['parents'] ?? [] as $parent) {
+            if ($this->grantedAbove($parent)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @param array<string, mixed> $options */
@@ -74,6 +127,18 @@ final class FakeDrive
             ];
 
             return self::json(['id' => $id], 200);
+        }
+        if ($method === 'GET' && $path === '/drive/v3/files') {
+            preg_match("/^'(.+)' in parents/", (string) ($query['q'] ?? ''), $m);
+            $children = [];
+            foreach ($this->files as $childId => $child) {
+                if (in_array($m[1] ?? '', $child['parents'], true) && !$child['trashed'] && $this->visible((string) $childId)) {
+                    $children[] = ['id' => $childId, 'name' => $child['name'], 'mimeType' => $child['mimeType']]
+                        + ($child['sha256'] === '' ? [] : ['size' => (string) $child['size'], 'sha256Checksum' => $child['sha256']]);
+                }
+            }
+
+            return self::json(['files' => $children]);
         }
         $id = rawurldecode(substr($path, strlen('/drive/v3/files/')));
         if ($method === 'POST' && $path === '/drive/v3/files') {

@@ -52,6 +52,7 @@ final class FileSchema
             'Mutation.deleteFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->deleteById($who(), (string) $args['id']), ['id']),
             'Mutation.restoreFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->restore($who(), (string) $args['id']), ['id']),
             'Mutation.deleteDirectory' => fn ($root, array $args): array => $this->deleteDirectory($who(), (string) $args['path']),
+            'Mutation.scanDrive' => fn (): array => $this->scanDrive($who()),
             'Mutation.addFromDrive' => fn ($root, array $args): array => $this->addFromDrive($who(), array_values(array_map('strval', (array) $args['driveFileIds'])), (string) $args['directory']),
             'Mutation.connectGoogleDrive' => fn ($root, array $args): array => $this->connect($who(), (string) $args['code'], (string) $args['redirectUri'], (string) $args['codeVerifier']),
             'Mutation.disconnectGoogleDrive' => fn (): array => $this->disconnect($who()),
@@ -137,9 +138,19 @@ final class FileSchema
 
         return ['added' => array_map(static fn (array $result): array => [
             'driveFileId' => $result['driveId'],
-            'file' => $result['file'],
+            'files' => $result['files'],
             'userErrors' => $result['error'] === null ? [] : [self::userError($result['error'], ['driveFileIds'])],
         ], $results), 'userErrors' => []];
+    }
+
+    /** @return array{added: list<array<string, mixed>>, skipped: int, userErrors: list<array<string, mixed>>} */
+    private function scanDrive(Caller $caller): array
+    {
+        try {
+            return [...$this->files->scanDrive($caller), 'userErrors' => []];
+        } catch (FilesError $error) {
+            return ['added' => [], 'skipped' => 0, 'userErrors' => [self::userError($error, [])]];
+        }
     }
 
     /**

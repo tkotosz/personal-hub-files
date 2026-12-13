@@ -81,23 +81,71 @@ final class GoogleDriveStorage implements Storage
         $this->db->executeStatement('DELETE FROM drive_folders WHERE path = ? OR starts_with(path, ?)', [$directory->value, $directory->value . '/']);
     }
 
+    private const FIELDS = 'id,name,mimeType,size,sha256Checksum,trashed';
+
     public function describeForeign(string $ref): ForeignObject
     {
-        $file = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => 'id,name,mimeType,size,sha256Checksum,trashed']);
-        $mediaType = is_string($file['mimeType'] ?? null) ? $file['mimeType'] : 'application/octet-stream';
-        if (str_starts_with($mediaType, 'application/vnd.google-apps.')) {
-            throw new CannotAdopt(sprintf('"%s" is a Google Docs, Sheets or other Google file: it has no file to keep (download it as a file in Drive first).', is_string($file['name'] ?? null) ? $file['name'] : $ref));
-        }
+        $file = $this->drive->call('GET', '/files/' . rawurlencode($ref), null, ['fields' => self::FIELDS]);
         if (($file['trashed'] ?? false) === true) {
-            throw new CannotAdopt('The file is in the Drive trash.');
+            throw new CannotAdopt('It is in the Drive trash.');
         }
-        $sha256 = $file['sha256Checksum'] ?? null;
-        $size = $file['size'] ?? null;
-        if (!is_string($sha256) || !is_numeric($size)) {
-            throw new CannotAdopt('Google Drive gave no size or checksum for the file.');
+        $object = self::foreign($file, $ref);
+        if (!$object->isFolder() && !$object->isKeepable()) {
+            throw new CannotAdopt(str_starts_with($object->mediaType, 'application/vnd.google-apps.')
+                ? sprintf('"%s" is a Google Docs, Sheets or other Google file: it has no file to keep (download it as a file in Drive first).', $object->name)
+                : 'Google Drive gave no size or checksum for the file.');
         }
 
-        return new ForeignObject($ref, is_string($file['name'] ?? null) ? $file['name'] : $ref, (int) $size, $mediaType, $sha256);
+        return $object;
+    }
+
+    public function children(string $folderRef): array
+    {
+        $children = [];
+        $page = null;
+        do {
+            $answer = $this->drive->call('GET', '/files', null, array_filter([
+                'q' => sprintf("'%s' in parents and trashed = false", str_replace("'", "\\'", $folderRef)),
+                'fields' => 'nextPageToken,files(' . self::FIELDS . ')',
+                'pageSize' => '1000',
+                'pageToken' => $page,
+            ], static fn (?string $v): bool => $v !== null));
+            foreach (is_array($answer['files'] ?? null) ? $answer['files'] : [] as $file) {
+                if (is_array($file) && is_string($file['id'] ?? null)) {
+                    $children[] = self::foreign($file, $file['id']);
+                }
+            }
+            $page = is_string($answer['nextPageToken'] ?? null) ? $answer['nextPageToken'] : null;
+        } while ($page !== null);
+
+        return $children;
+    }
+
+    public function rootRef(): ?string
+    {
+        $root = $this->db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = ''");
+
+        return is_string($root) ? $root : null;
+    }
+
+    public function rememberFolder(Path $directory, string $folderRef): void
+    {
+        $this->db->executeStatement('INSERT INTO drive_folders (path, drive_id) VALUES (?, ?) ON CONFLICT (path) DO NOTHING', [$directory->value, $folderRef]);
+    }
+
+    /** @param array<mixed> $file */
+    private static function foreign(array $file, string $ref): ForeignObject
+    {
+        $sha256 = $file['sha256Checksum'] ?? null;
+        $size = $file['size'] ?? null;
+
+        return new ForeignObject(
+            $ref,
+            is_string($file['name'] ?? null) ? $file['name'] : $ref,
+            is_numeric($size) ? (int) $size : 0,
+            is_string($file['mimeType'] ?? null) ? $file['mimeType'] : 'application/octet-stream',
+            is_string($sha256) ? $sha256 : '',
+        );
     }
 
     public function adopt(string $ref, Path $path): string
