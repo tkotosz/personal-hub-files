@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Blocks commits that contain secrets. Enabled by bin/setup (git config core.hooksPath .githooks).
+# Blocks commits that contain secrets. Enabled once per clone: git config core.hooksPath .githooks.
 # Both the working tree and the repository's git folder are mounted at their own paths, so a
 # git worktree (whose .git file points into the main repository) is scanned too. If git cannot
 # read the repository inside the container, the commit is refused instead of passing unscanned.
