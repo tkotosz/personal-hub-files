@@ -1,25 +1,30 @@
-# files' tasks. `make up` needs personal-hub running beside this repository (../personal-hub,
-# or PLATFORM_DIR); `make test`, `make lint` and `make serve` run on their own.
+# files' tasks. `make test`, `make lint` and `make serve` run on their own; `make dev` puts this
+# checkout's build into personal-hub's running platform (../personal-hub, or PLATFORM_DIR).
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
 PLATFORM_DIR ?= ../personal-hub
 DEV := docker compose -f compose.dev.yaml
 RUN := $(DEV) run --rm --no-TTY
+IMAGE := tkotosz/personal-hub-files
+# This repository's release: personal-hub's compose.yaml pins tkotosz/personal-hub-files:<VERSION>
+# (a release: bump it, tag vVERSION, push; the image workflow publishes it).
+VERSION := 0.1.0
+PLATFORM := docker compose --project-directory $(PLATFORM_DIR) -f $(PLATFORM_DIR)/compose.yaml
+CONTAINERS := files-migrate files files-worker
 
-.PHONY: setup up down logs test test-drive lint serve serve-down
+.PHONY: image dev dev-stop test test-drive lint serve serve-down
 
-setup: ## Create .env, the database, broker user and token secret (in the running platform)
-	PLATFORM_DIR=$(PLATFORM_DIR) bin/setup
+image: ## Build the release image locally, as the image workflow publishes it ($(IMAGE):$(VERSION))
+	docker build -q --target prod -t $(IMAGE):$(VERSION) .
 
-up: setup ## Build and start files next to the platform, then compose the gateways' schemas
-	PLATFORM_DIR=$(PLATFORM_DIR) docker compose up -d --build --wait files files-migrate files-worker
+dev: ## Run this checkout's build in personal-hub's running platform instead of the pinned image
+	docker build -q --target prod -t $(IMAGE):dev .
+	$(PLATFORM) -f $(CURDIR)/compose.platform-dev.yaml up -d --wait $(CONTAINERS)
 	$(MAKE) -C $(PLATFORM_DIR) compose-schema
 
-down: ## Stop files (its data stays in the platform's database and its volumes)
-	docker compose down
-
-logs:
-	docker compose logs -f
+dev-stop: ## Back to the pinned image in personal-hub's platform
+	$(PLATFORM) up -d --wait $(CONTAINERS)
+	$(MAKE) -C $(PLATFORM_DIR) compose-schema
 
 test: ## PHPUnit against a PostgreSQL of its own (no platform needed)
 	$(DEV) build -q files-dev

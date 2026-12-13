@@ -1,0 +1,51 @@
+# The files service's tools for Claude: what the admin app's Files screen does, except moving
+# bytes (a model cannot carry files: uploads and downloads happen in the admin app, and these
+# tools hand the owner a link to it). `{ADMIN_URL}` is the admin app's address.
+
+query FilesList($folder: String, $prefix: String, $first: Int = 20, $after: String)
+@mcpTool(name: "files_list", description: "Lists the owner's files (stored in their Google Drive through the hub), newest first, deleted ones left out. `folder` limits to one folder (the first segment of a path, e.g. a service's own folder or a shared one like `activities`), `prefix` to paths starting with it. Page with `after` = the previous page's endCursor. `folders` lists the folders with their file counts. To open, play or download a file the owner uses {ADMIN_URL}/browse?file=<id>.") {
+  files(folder: $folder, prefix: $prefix, first: $first, after: $after) {
+    nodes { id path folder name size mediaType createdAt updatedAt }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+  folders { name fileCount size }
+}
+
+query FilesGet($id: ID!)
+@mcpTool(name: "files_get", description: "Reads one file's details by id (path, size in bytes, media type, sha256, times; deletedAt when it is deleted). The bytes cannot come through this tool: give the owner the link {ADMIN_URL}/browse?file=<id>, where the file opens (videos and pictures play or show there) and downloads.") {
+  file(id: $id) { id path folder name size mediaType sha256 createdAt updatedAt deletedAt }
+}
+
+query FilesUploadLink
+@mcpTool(name: "files_upload_link", description: "For when the owner wants to add files: files cannot be sent through the chat, so they are uploaded in the admin app. Returns the existing folders; give the owner the link {ADMIN_URL}/browse?upload=1&folder=<folder> with the folder they want (a new folder name works too; a path like `documents/2026` makes subfolders). Files the owner puts into Google Drive's personal-hub/<folder> themselves join too, within the hour or at once with files_check_drive.") {
+  folders { name fileCount }
+}
+
+mutation FilesDelete($id: ID!)
+@mcpTool(name: "files_delete", description: "Deletes a file (soft delete: restorable for 30 days with files_restore, then removed for good; in Google Drive it goes to the trash). userErrors explains a refusal.") {
+  deleteFile(id: $id) {
+    file { id path deletedAt }
+    userErrors { path code message }
+  }
+}
+
+mutation FilesRestore($id: ID!)
+@mcpTool(name: "files_restore", description: "Undoes a delete within 30 days, unless another file took the path meanwhile, or the file was moved out of the hub's Google Drive folder or deleted for good in Drive (userErrors says which).") {
+  restoreFile(id: $id) {
+    file { id path updatedAt deletedAt }
+    userErrors { path code message }
+  }
+}
+
+mutation FilesCheckDrive
+@mcpTool(name: "files_check_drive", description: "Checks the hub's Google Drive folder (personal-hub) now for what the owner changed there by hand: files added, moved, renamed, trashed, deleted or moved out, taken out of the trash. The hub does this every hour by itself; use it when the owner just put files into Drive and wants them in the hub now. Returns what it changed.") {
+  scanDrive {
+    added { id path }
+    moved
+    removed
+    restored
+    skipped
+    userErrors { path code message }
+  }
+}

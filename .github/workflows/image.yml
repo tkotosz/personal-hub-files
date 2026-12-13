@@ -1,5 +1,6 @@
-# Builds files's image on every push to main and pushes it to Docker Hub as
-# tkotosz/personal-hub-files:<commit> (and :latest). bin/deploy waits for it.
+# Publishes files's image when a release is tagged (vX.Y.Z): tkotosz/personal-hub-files:X.Y.Z on
+# Docker Hub. personal-hub's compose.yaml pins it; a release is this tag, then a pin bump there
+# (Dependabot opens it). The tag matches VERSION in the Makefile.
 #
 # Setup: a Docker Hub access token with Read & Write permission, saved as the repository
 # secret DOCKERHUB_TOKEN.
@@ -8,7 +9,7 @@ name: Image
 
 on:
   push:
-    branches: [main]
+    tags: ["v*.*.*"]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+
+      - name: The version, from the tag
+        id: version
+        run: echo "version=${{ github.ref_name }}" | sed 's/=v/=/' >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
 
@@ -35,8 +40,6 @@ jobs:
           target: prod
           platforms: linux/amd64
           push: true
-          tags: |
-            tkotosz/personal-hub-files:${{ github.sha }}
-            tkotosz/personal-hub-files:latest
+          tags: tkotosz/personal-hub-files:${{ steps.version.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

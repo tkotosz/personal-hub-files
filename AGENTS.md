@@ -1,6 +1,9 @@
 # AGENTS.md
 
-files is personal-hub's (`tkotosz/personal-hub`) service for files: the bytes in the owner's
+files is a **platform service** of personal-hub (`tkotosz/personal-hub`; its
+`docs/architecture.md`, "Platform services"): the contract guarantees it to every service, and
+the platform runs it from a pinned image of this repository (no deploy of its own). It is the
+service for files: the bytes in the owner's
 Google Drive (or on a local disk, the local stand-in), the list of them in its own database.
 Services store and read files through its HTTP API; the owner through the gateways (GraphQL)
 and the file route on the admin address. personal-hub's `contract/files.md` is the contract
@@ -22,14 +25,21 @@ and the file route on the admin address. personal-hub's `contract/files.md` is t
   API or for another repository's tests; tokens come from `SERVICE_TOKEN_SECRET` in
   `compose.dev.yaml` (personal-hub's `bin/service-token` with that secret makes them).
   `make serve-down` stops it and drops its data.
-- With personal-hub running beside this repository (`../personal-hub`, or `PLATFORM_DIR`):
-  `make up` creates `.env` (app secret, encryption key; database, broker user and
-  `SERVICE_TOKEN_SECRET` through personal-hub's `bin/add-service files .env --checks-tokens`),
-  builds, starts files on the platform's network, composes the gateways' schemas.
-- `make deploy` — deploys the latest `main` commit to the server once GitHub Actions has pushed
-  its image (needs personal-hub's `.env.production` and the deploy key).
+- `make image` — builds the release image locally, `tkotosz/personal-hub-files:<VERSION>` (the
+  Makefile's `VERSION`), as the image workflow publishes it: personal-hub's `compose.yaml` pins
+  that tag, so a local platform needs it built (until it is on Docker Hub).
+- `make dev` — with personal-hub running beside this repository (`../personal-hub`, or
+  `PLATFORM_DIR`): builds this checkout as `tkotosz/personal-hub-files:dev` and runs it in the
+  platform instead of the pinned image (`compose.platform-dev.yaml`), then composes the schemas;
+  personal-hub's `make e2e` then checks it. `make dev-stop` goes back to the pinned image.
+- **A release:** bump `VERSION`, commit, tag `v<VERSION>`, push: the image workflow publishes
+  `tkotosz/personal-hub-files:<VERSION>`; then bump the pin in personal-hub's `compose.yaml`
+  (Dependabot opens that pull request). How the platform runs files (environment, labels,
+  volumes, its settings in `var/platform-services/files.env`) is in personal-hub.
 
-The files screens are in personal-hub's admin app (services have no UI).
+The files screens are in the admin app (`personal-hub-admin`; services have no UI); its tools for
+Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
+(personal-hub's `contract/mcp-tools.md`).
 
 ## Layout
 
@@ -43,8 +53,10 @@ The files screens are in personal-hub's admin app (services have no UI).
 - `src/Scan/`: the hourly scan of the hub's Drive folder on the worker (scheduler `drive`).
 - `src/Http/`: the HTTP API (`FilesController`), GraphQL, health and metrics.
 - `schema/admin.graphql`: the admin subgraph (no public one).
-- `compose.yaml`: on the platform's network, with the subgraph, metrics and file route labels;
-  `compose.dev.yaml`: the standalone checks.
+- `mcp-tools/admin.graphql`: its tools for Claude (`McpToolsController` serves it).
+- `compose.dev.yaml`: the standalone checks; `compose.platform-dev.yaml`: `make dev`'s image swap.
+  The platform's own definition (environment, labels, volumes) is in personal-hub's
+  `compose.yaml`.
 
 ## Rules that are easy to break
 

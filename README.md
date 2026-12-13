@@ -11,5 +11,9 @@ their identity tokens; the owner through GraphQL and the admin app. See personal
 make test    # PHPUnit, standalone (its own PostgreSQL)
 make lint    # PHPStan
 make serve   # the HTTP API on http://127.0.0.1:58100 (local-disk storage)
-make up      # next to a running personal-hub
+make image   # the release image (tkotosz/personal-hub-files:<VERSION>) that personal-hub pins
+make dev     # this checkout in a running personal-hub, instead of the pinned image
 ```
+
+A platform service: personal-hub runs it from a pinned image (no deploy of its own). A release
+is a `v<VERSION>` tag (the image workflow publishes the image), then a pin bump in personal-hub.
