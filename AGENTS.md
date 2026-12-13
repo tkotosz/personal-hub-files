@@ -56,3 +56,8 @@ The files screens are in personal-hub's admin app (services have no UI).
 - Configuration comes from environment variables only; secrets never go into git. Real
   personal files never go into tests or fixtures.
 - Pin exact image and package versions.
+- Files the owner puts into the hub's Drive folders by hand are invisible to the service (scope
+  `drive.file`) and block trashing their folder: `deleteDirectory` answers
+  `folder_has_foreign_files` and deletes nothing. "Add from Drive" (`addFromDrive`, the admin
+  app's picker) is how such files join. Tests for Drive behavior run against
+  `tests/Support/FakeDrive.php`, whose answers follow the real Drive's.
