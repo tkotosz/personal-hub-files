@@ -51,6 +51,11 @@ final class LocalDiskStorage implements Storage
     {
     }
 
+    /** Objects are kept by id, not in folders: a directory is only a record. */
+    public function makeDirectory(Path $directory): void
+    {
+    }
+
     public function trashDirectory(Path $directory): void
     {
     }

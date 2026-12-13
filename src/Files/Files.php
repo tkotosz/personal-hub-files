@@ -191,6 +191,8 @@ final class Files
             return false;
         }
         $this->checkAncestors($path);
+        // In Drive too, so an empty directory is a folder there (and the scan keeps it).
+        $this->storage->makeDirectory($path);
         foreach ([...$path->ancestors(), $path] as $directory) {
             $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$directory->value]);
         }
@@ -262,8 +264,19 @@ final class Files
         /** @var array<string, array{Path, StoredObject}> $seen */
         $seen = [];
         $folders = [$root];
-        $this->walk($root, null, $seen, $folders, $result['skipped']);
+        $directories = [];
+        $this->walk($root, null, $seen, $folders, $directories, $result['skipped']);
         $this->tree->forgetFoldersExcept($folders);
+        // Folders deleted (or moved out) in Drive by hand: their directories go too, unless a
+        // file is still recorded below them (the files are handled next, one by one).
+        $this->db->executeStatement(
+            <<<'SQL'
+                DELETE FROM directories d
+                WHERE NOT (d.path = ANY(?::text[]))
+                  AND NOT EXISTS (SELECT 1 FROM files f WHERE f.deleted_at IS NULL AND starts_with(f.path, d.path || '/'))
+                SQL,
+            ['{' . implode(',', array_map(static fn (string $p): string => '"' . addcslashes($p, '"\\') . '"', $directories)) . '}'],
+        );
 
         foreach ($this->db->fetchAllAssociative('SELECT * FROM files WHERE deleted_at IS NULL') as $row) {
             $file = FileRecords::file($row);
@@ -310,8 +323,9 @@ final class Files
     /**
      * @param array<string, array{Path, StoredObject}> $seen
      * @param list<string> $folders
+     * @param list<string> $directories the paths of the folders found
      */
-    private function walk(string $folderRef, ?Path $directory, array &$seen, array &$folders, int &$skipped): void
+    private function walk(string $folderRef, ?Path $directory, array &$seen, array &$folders, array &$directories, int &$skipped): void
     {
         foreach ($this->tree->children($folderRef) as $child) {
             $name = trim(str_replace(['/', '\\'], '-', $child->name));
@@ -323,10 +337,11 @@ final class Files
                 }
                 $this->tree->rememberFolder($path, $child->ref);
                 $folders[] = $child->ref;
+                $directories[] = $path->value;
                 foreach ([...$path->ancestors(), $path] as $known) {
                     $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$known->value]);
                 }
-                $this->walk($child->ref, $path, $seen, $folders, $skipped);
+                $this->walk($child->ref, $path, $seen, $folders, $directories, $skipped);
                 continue;
             }
             $path = $directory === null ? null : Path::parseFile($directory->value . '/' . $name);

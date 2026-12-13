@@ -3,7 +3,7 @@
 # tools hand the owner a link to it). `{ADMIN_URL}` is the admin app's address.
 
 query FilesList($folder: String, $prefix: String, $first: Int = 20, $after: String)
-@mcpTool(name: "files_list", description: "Lists the owner's files (stored in their Google Drive through the hub), newest first, deleted ones left out. `folder` limits to one folder (the first segment of a path, e.g. a service's own folder or a shared one like `activities`), `prefix` to paths starting with it. Page with `after` = the previous page's endCursor. `folders` lists the folders with their file counts. To open, play or download a file the owner uses {ADMIN_URL}/browse?file=<id>.") {
+@mcpTool(name: "files_list", description: "Lists the owner's files (stored in their Google Drive through the hub), newest first, deleted ones left out. `folder` limits to one folder (the first segment of a path, e.g. a service's own folder or a shared one like `activities`), `prefix` to paths starting with it. Page with `after` = the previous page's endCursor. `folders` lists the folders with their file counts (empty ones too); files_browse shows what is in a folder, subfolders included. To open, play or download a file the owner uses {ADMIN_URL}/browse?file=<id>.") {
   files(folder: $folder, prefix: $prefix, first: $first, after: $after) {
     nodes { id path folder name size mediaType createdAt updatedAt }
     pageInfo { hasNextPage endCursor }
@@ -18,8 +18,29 @@ query FilesGet($id: ID!)
 }
 
 query FilesUploadLink
-@mcpTool(name: "files_upload_link", description: "For when the owner wants to add files: files cannot be sent through the chat, so they are uploaded in the admin app. Returns the existing folders; give the owner the link {ADMIN_URL}/browse?upload=1&folder=<folder> with the folder they want (a new folder name works too; a path like `documents/2026` makes subfolders). Files the owner puts into Google Drive's personal-hub/<folder> themselves join too, within the hour or at once with files_check_drive.") {
+@mcpTool(name: "files_upload_link", description: "For when the owner wants to add files: files cannot be sent through the chat, so they are uploaded in the admin app. Returns the existing folders; give the owner the link {ADMIN_URL}/browse?upload=1&path=<path> with the folder they want (a folder like `documents`, or a directory below one like `documents/2026`; a new one works too and is made on upload). Files the owner puts into Google Drive's personal-hub/<folder> themselves join too, within the hour or at once with files_check_drive.") {
   folders { name fileCount }
+}
+
+query FilesBrowse($path: String!, $first: Int = 50, $after: String)
+@mcpTool(name: "files_browse", description: "What is in a folder (`documents`) or a directory below one (`documents/2026`): its subdirectories (empty ones too) and its files, by name. Null when it does not exist. Page the files with `after` = the previous page's endCursor. The owner browses the same at {ADMIN_URL}/browse?path=<path>.") {
+  directory(path: $path) {
+    path
+    directories { path name }
+    files(first: $first, after: $after) {
+      nodes { id name size mediaType updatedAt }
+      pageInfo { hasNextPage endCursor }
+      totalCount
+    }
+  }
+}
+
+mutation FilesCreateFolder($path: String!)
+@mcpTool(name: "files_create_folder", description: "Makes a folder (`documents`) or a directory below one (`documents/2026`), and the ones above it; empty, in the owner's Google Drive too. Existing already is fine. userErrors explains a refusal (for example a file with that path).") {
+  createDirectory(path: $path) {
+    directory { path }
+    userErrors { path code message }
+  }
 }
 
 mutation FilesDelete($id: ID!)

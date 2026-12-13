@@ -34,6 +34,12 @@ interface Storage
     public function untrash(string $ref, Path $path): void;
 
     /**
+     * Makes a directory's own folder (and its parents), where the storage keeps folders (Drive),
+     * so an empty directory exists there too; nothing for a storage without folders.
+     */
+    public function makeDirectory(Path $directory): void;
+
+    /**
      * Trashes a directory's own folder, where the storage keeps folders (Drive), so the owner
      * does not see empty folders left behind; nothing for a storage without folders.
      *

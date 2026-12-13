@@ -78,6 +78,11 @@ final class GoogleDriveStorage implements Storage, StorageTree
         ]));
     }
 
+    public function makeDirectory(Path $directory): void
+    {
+        $this->folderId($directory);
+    }
+
     public function trashDirectory(Path $directory): void
     {
         $folder = $this->db->fetchOne('SELECT drive_id FROM drive_folders WHERE path = ?', [$directory->value]);

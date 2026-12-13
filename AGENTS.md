@@ -77,8 +77,10 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
   (`OutsideHubFolder`, tested). The one look outside: finding the root folder by its name in My
   Drive (after a reconnect, or one the owner made).
 - What the owner changes by hand in the hub's folder (files added, moved, renamed, trashed,
-  deleted, moved out; folders made) is brought in by the scan (`Files::scan`): hourly on the
-  worker, and `scanDrive`. A file moved out of the folder or deleted for good in Drive is deleted
+  deleted, moved out; folders made or deleted) is brought in by the scan (`Files::scan`): hourly
+  on the worker, and `scanDrive`. Directories (the `directories` table) are listed empty too
+  (`folders`, `directory(path)`); `createDirectory` makes the Drive folder at once, and the scan
+  drops a directory whose Drive folder is gone (unless a file is still recorded below it). A file moved out of the folder or deleted for good in Drive is deleted
   here and not restorable (`left_storage_at`; the purge leaves Drive alone for it).
 - `folder_has_foreign_files` stays as a clear error for the rare folder Drive will not let the
   service trash (a file someone else owns in it). Tests for Drive behavior run against
