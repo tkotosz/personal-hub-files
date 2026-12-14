@@ -12,6 +12,7 @@ use App\Files\FilesError;
 use App\Files\Path;
 use App\Storage\GoogleDrive\DriveClient;
 use App\Storage\GoogleDrive\DriveConnection;
+use App\Uploads\UploadGrants;
 use GraphQL\Error\UserError as GraphQLUserError;
 use PersonalHub\Sdk\GraphQL\Connection as Page;
 use Psr\Log\LoggerInterface;
@@ -30,9 +31,11 @@ final class FileSchema
         private readonly AccessRules $access,
         private readonly DriveConnection $drive,
         private readonly DriveClient $driveClient,
+        private readonly UploadGrants $grants,
         private readonly LoggerInterface $logger,
         private readonly string $schemaDir,
         private readonly string $storageName,
+        private readonly string $uploadUrl,
     ) {
     }
 
@@ -53,6 +56,8 @@ final class FileSchema
             'Query.drive' => fn (): array => $this->driveStatus($who()),
             'Mutation.deleteFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->deleteById($who(), (string) $args['id']), ['id']),
             'Mutation.restoreFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->restore($who(), (string) $args['id']), ['id']),
+            'Mutation.moveFile' => fn ($root, array $args): array => self::filePayload(fn (): array => $this->files->moveById($who(), (string) $args['id'], (string) $args['to'], ($args['overwrite'] ?? false) === true), ['to']),
+            'Mutation.createUploadUrl' => fn ($root, array $args): array => $this->createUploadUrl($who(), (string) $args['name'], is_string($args['mediaType'] ?? null) ? $args['mediaType'] : null),
             'Mutation.createDirectory' => fn ($root, array $args): array => $this->createDirectory($who(), (string) $args['path']),
             'Mutation.deleteDirectory' => fn ($root, array $args): array => $this->deleteDirectory($who(), (string) $args['path']),
             'Mutation.scanDrive' => fn (): array => $this->scanDrive($who()),
@@ -164,6 +169,28 @@ final class FileSchema
         } catch (FilesError $error) {
             return ['path' => null, 'userErrors' => [self::userError($error, ['path'])]];
         }
+    }
+
+    /** @return array{upload: ?array{url: string, path: string, expiresAt: string}, userErrors: list<array<string, mixed>>} */
+    private function createUploadUrl(Caller $caller, string $name, ?string $mediaType): array
+    {
+        if (!$caller->isOwner()) {
+            return ['upload' => null, 'userErrors' => [['path' => null, 'code' => 'FORBIDDEN', 'message' => 'Only the owner makes upload URLs.']]];
+        }
+        if ($this->uploadUrl === '') {
+            return ['upload' => null, 'userErrors' => [['path' => null, 'code' => 'NOT_CONFIGURED', 'message' => 'Uploads are not set up here (FILES_UPLOAD_URL is empty).']]];
+        }
+        try {
+            $grant = $this->grants->create($name, $mediaType);
+        } catch (FilesError $error) {
+            return ['upload' => null, 'userErrors' => [self::userError($error, ['name'])]];
+        }
+
+        return ['upload' => [
+            'url' => rtrim($this->uploadUrl, '/') . '/' . $grant['token'],
+            'path' => $grant['path'],
+            'expiresAt' => $grant['expiresAt']->format(\DateTimeInterface::ATOM),
+        ], 'userErrors' => []];
     }
 
     /** @return array<string, mixed> */

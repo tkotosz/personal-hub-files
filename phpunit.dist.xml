@@ -17,6 +17,8 @@
         <server name="KERNEL_CLASS" value="App\Kernel" />
         <server name="LOG_LEVEL" value="error" />
         <server name="SHELL_VERBOSITY" value="-1" />
+        <!-- Small, so the upload size limit is tested with small bodies. -->
+        <server name="FILES_UPLOAD_MAX_SIZE" value="1024" />
     </php>
 
     <testsuites>

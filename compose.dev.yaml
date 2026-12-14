@@ -15,6 +15,7 @@ x-environment: &environment
   FILES_CACHE_DIR: /tmp/files-cache
   FILES_SPOOL_DIR: /tmp/files-cache/spool
   FILES_ACCESS_FILE: /app/tests/fixtures/access.json
+  FILES_UPLOAD_URL: https://api.localhost/uploads
   COMPOSER_HOME: /tmp/composer
   OTEL_PHP_AUTOLOAD_ENABLED: "false"
 

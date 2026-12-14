@@ -15,6 +15,8 @@ services:
             string $spoolDirectory: '%env(default:default_spool_dir:FILES_SPOOL_DIR)%'
             int $cacheMaxBytes: '%env(int:default:default_cache_max_bytes:FILES_CACHE_MAX_BYTES)%'
             int $maxFileSize: '%env(int:default:default_max_size:FILES_MAX_SIZE)%'
+            int $uploadMaxSize: '%env(int:default:default_upload_max_size:FILES_UPLOAD_MAX_SIZE)%'
+            string $uploadUrl: '%env(default:empty_string:FILES_UPLOAD_URL)%'
             string $driveRoot: '%env(default:default_drive_root:FILES_DRIVE_ROOT)%'
             string $clientId: '%env(default:empty_string:GOOGLE_DRIVE_CLIENT_ID)%'
             string $clientSecret: '%env(default:empty_string:GOOGLE_DRIVE_CLIENT_SECRET)%'
@@ -86,5 +88,6 @@ parameters:
     default_spool_dir: /cache/spool
     default_cache_max_bytes: 10737418240
     default_max_size: 5368709120
+    default_upload_max_size: 209715200
     default_drive_root: personal-hub
     empty_string: ''
