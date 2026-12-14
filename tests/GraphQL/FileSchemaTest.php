@@ -117,8 +117,6 @@ final class FileSchemaTest extends KernelTestCase
         $status = $this->query(Caller::owner(), '{ drive { storage connected account } }');
         self::assertSame(['storage' => 'local-disk', 'connected' => false, 'account' => null], $status['data']['drive']);
         self::assertSame('Only the owner sees the Drive connection.', $this->query(Caller::service('wornways'), '{ drive { connected } }')['errors'][0]['message']);
-        $refused = $this->query(Caller::service('wornways'), 'mutation { connectGoogleDrive(code: "c", redirectUri: "r", codeVerifier: "v") { userErrors { code } } }');
-        self::assertSame([['code' => 'FORBIDDEN']], $refused['data']['connectGoogleDrive']['userErrors']);
     }
 
     public function testOnTheLocalDiskTheScanFindsNothingAndOnlyTheOwnerScans(): void

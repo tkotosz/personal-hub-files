@@ -18,9 +18,17 @@ services:
             int $uploadMaxSize: '%env(int:default:default_upload_max_size:FILES_UPLOAD_MAX_SIZE)%'
             string $uploadUrl: '%env(default:empty_string:FILES_UPLOAD_URL)%'
             string $driveRoot: '%env(default:default_drive_root:FILES_DRIVE_ROOT)%'
-            string $clientId: '%env(default:empty_string:GOOGLE_DRIVE_CLIENT_ID)%'
-            string $clientSecret: '%env(default:empty_string:GOOGLE_DRIVE_CLIENT_SECRET)%'
-            string $encryptionKey: '%env(FILES_ENCRYPTION_KEY)%'
+
+    # The Drive token from personal-hub's connections service (public/connections.yaml), asked
+    # for with this service's SERVICE_TOKEN; an HTTP client without a logger, so no answer is logged.
+    files.connections_http:
+        class: Symfony\Contracts\HttpClient\HttpClientInterface
+        factory: ['Symfony\Component\HttpClient\HttpClient', 'create']
+    PersonalHub\Sdk\Connections\Connections:
+        arguments:
+            $http: '@files.connections_http'
+            $serviceToken: '%env(default:empty_string:SERVICE_TOKEN)%'
+            $baseUrl: '%env(default:connections_url:CONNECTIONS_URL)%'
 
     App\:
         resource: '../src/'
@@ -90,4 +98,5 @@ parameters:
     default_max_size: 5368709120
     default_upload_max_size: 209715200
     default_drive_root: personal-hub
+    connections_url: 'http://connections:8080'
     empty_string: ''

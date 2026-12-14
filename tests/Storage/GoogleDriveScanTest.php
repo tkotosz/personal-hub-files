@@ -45,9 +45,9 @@ final class GoogleDriveScanTest extends KernelTestCase
         $this->db = $container->get(Connection::class);
         $this->db->beginTransaction();
         $this->drive = new FakeDrive();
-        $this->connection = new DriveConnection($this->db, base64_encode(random_bytes(32)));
-        $this->connection->save('fake-refresh-token', 'owner@example.com');
-        $client = new DriveClient($this->drive->client(), $this->connection, 'client-id', 'client-secret');
+        $this->connection = new DriveConnection($this->db);
+        $this->connection->useAccount('owner@example.com');
+        $client = new DriveClient($this->drive->client(), $this->connection, $this->drive->connections());
         $this->storage = new GoogleDriveStorage($client, $this->db, 'personal-hub');
         $records = $container->get(FileRecords::class);
         $access = $container->get(AccessRules::class);
@@ -264,16 +264,30 @@ final class GoogleDriveScanTest extends KernelTestCase
         self::assertFalse($this->drive->files[$this->ref($id)]['trashed']);
     }
 
-    public function testConnectingWithLessThanFullDriveAccessIsRefused(): void
+    public function testLessThanFullDriveAccessIsRefusedAndShown(): void
     {
         $this->drive->grantedScope = 'https://www.googleapis.com/auth/drive.file';
-        $refused = $this->query('mutation { connectGoogleDrive(code: "c", redirectUri: "https://admin.localhost/drive/callback", codeVerifier: "v") { drive { connected } userErrors { code message } } }');
-        self::assertSame('GOOGLE_REFUSED', $refused['data']['connectGoogleDrive']['userErrors'][0]['code']);
-        self::assertStringContainsString('full access', $refused['data']['connectGoogleDrive']['userErrors'][0]['message']);
+        $this->drive->accessToken = 'a-narrower-token';
 
-        $this->drive->grantedScope = 'https://www.googleapis.com/auth/drive';
-        $connected = $this->query('mutation { connectGoogleDrive(code: "c", redirectUri: "https://admin.localhost/drive/callback", codeVerifier: "v") { drive { connected account } userErrors { code } } }');
-        self::assertSame(['connected' => true, 'account' => 'owner@example.com'], $connected['data']['connectGoogleDrive']['drive']);
+        $this->query('mutation { scanDrive { skipped } }');
+
+        $drive = $this->query('{ drive { connected lastError } }')['data']['drive'];
+        self::assertTrue($drive['connected']);
+        self::assertStringContainsString('without full access', (string) $drive['lastError']);
+    }
+
+    public function testAnotherGoogleAccountForgetsTheFolderIdsOfTheOldOne(): void
+    {
+        $this->put('owner-notes/a.txt', 'a');
+        // a folder id cached for the first account only
+        $this->db->executeStatement("INSERT INTO drive_folders (path, drive_id) VALUES ('old-only', 'id-of-the-old-account')");
+
+        $this->drive->account = 'someone-else@example.com';
+        $this->drive->accessToken = 'another-token';
+        $this->put('owner-notes/b.txt', 'b');
+
+        self::assertFalse($this->db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = 'old-only'"), 'the old account\'s folder ids are forgotten');
+        self::assertSame('someone-else@example.com', $this->query('{ drive { account } }')['data']['drive']['account']);
     }
 
     public function testANewDirectoryIsAFolderInDriveAndEmptyFoldersComeAndGoWithTheScan(): void

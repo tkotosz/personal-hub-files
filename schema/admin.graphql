@@ -64,10 +64,11 @@ type Directory {
   files(first: Int = 20, after: String): FileConnection!
 }
 
-"The connection to the owner's Google Drive (only when the service stores in Drive)."
+"The connection to the owner's Google Drive (only when the service stores in Drive): connected on the admin app's Connections screen (personal-hub's connections service keeps the token)."
 type DriveStatus {
   "Where the files service keeps the bytes: `google-drive` or `local-disk`."
   storage: String!
+  "Whether files gets a Drive token from connections now."
   connected: Boolean!
   "The Google account's email address."
   account: String
@@ -133,11 +134,6 @@ type ScanDrivePayload {
   userErrors: [UserError!]!
 }
 
-type DriveStatusPayload {
-  drive: DriveStatus
-  userErrors: [UserError!]!
-}
-
 type Query {
   "Newest first. Deleted files are left out. `prefix` limits to paths starting with it."
   files(folder: String, prefix: String, first: Int = 20, after: String): FileConnection!
@@ -167,8 +163,4 @@ type Mutation {
   deleteDirectory(path: String!): DeleteDirectoryPayload!
   "Owner only: scans the hub's Drive folder now for what was changed there by hand (the worker does it every hour): new files registered, moved ones moved, trashed or removed ones deleted, ones taken out of Drive's trash restored. Nothing for the local stand-in."
   scanDrive: ScanDrivePayload!
-  "Owner only: connects Google Drive with the code from Google's consent screen (full Drive access, scope `drive`; offline access, PKCE). Refused (GOOGLE_REFUSED) when Google granted less."
-  connectGoogleDrive(code: String!, redirectUri: String!, codeVerifier: String!): DriveStatusPayload!
-  "Owner only: forgets the Google Drive connection (the files stay in Drive)."
-  disconnectGoogleDrive: DriveStatusPayload!
 }
