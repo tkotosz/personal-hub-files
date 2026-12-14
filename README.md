@@ -26,7 +26,7 @@ code sandbox sends the file there with `curl -T`. personal-hub routes `api.<doma
 `PUT /uploads/<token>` (personal-hub `contract/files.md`, "Uploads"). The file lands in `inbox/`
 (`inbox/<name>`, or `<name> (2)` and so on), and `files_move` (`moveFile`) files it away.
 `FILES_UPLOAD_URL` is the public base of those URLs (empty: no uploads), `FILES_UPLOAD_MAX_SIZE`
-their size limit (default 200 MB). Grants are kept until the daily purge's 30-day cutoff.
+their size limit (default 200 MB). The daily purge forgets grants 7 days after they expire.
 
 ## Search
 

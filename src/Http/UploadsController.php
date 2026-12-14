@@ -40,7 +40,7 @@ final class UploadsController
             $grant = $this->grants->claim($token) ?? throw FilesError::uploadRefused();
             [$spooled, $sha256, $size] = $this->spool->body($request, $this->uploadMaxSize);
             try {
-                $mediaType = trim(explode(';', (string) $request->headers->get('Content-Type', ''))[0]) ?: ($grant['mediaType'] ?? 'application/octet-stream');
+                $mediaType = self::mediaType($request, $grant['mediaType']);
                 $result = $this->files->put(Caller::owner(), $grant['path'], $spooled, $sha256, $size, $mediaType, true);
             } catch (FilesError $error) {
                 // Taken since the URL was made: the same answer as any other taken path.
@@ -55,5 +55,19 @@ final class UploadsController
         } catch (FilesError $error) {
             return new JsonResponse(['error' => $error->errorCode, 'message' => $error->getMessage()], $error->status());
         }
+    }
+
+    /**
+     * The request's Content-Type, unless it says nothing about the file (none, or the generic
+     * application/octet-stream that HTTP clients send for raw bytes): then the URL's media type.
+     */
+    private static function mediaType(Request $request, ?string $fromGrant): string
+    {
+        $sent = strtolower(trim(explode(';', (string) $request->headers->get('Content-Type', ''))[0]));
+        if ($sent !== '' && $sent !== 'application/octet-stream') {
+            return $sent;
+        }
+
+        return $fromGrant ?? 'application/octet-stream';
     }
 }

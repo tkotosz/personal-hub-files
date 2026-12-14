@@ -98,6 +98,15 @@ final class UploadsApiTest extends WebTestCase
         self::assertSame(201, $this->upload($grant['token'], 'jpeg bytes')->getStatusCode());
         self::assertSame('image/jpeg', $this->fileAt('inbox/zz-photo.jpg'));
 
+        // The generic type HTTP clients send for raw bytes says nothing: the URL's type wins.
+        $generic = $this->grants->create('zz-scan.pdf', 'application/pdf');
+        self::assertSame(201, $this->upload($generic['token'], '%PDF', 'application/octet-stream')->getStatusCode());
+        self::assertSame('application/pdf', $this->fileAt('inbox/zz-scan.pdf'));
+        // A specific type sent with the upload wins over the URL's.
+        $sent = $this->grants->create('zz-sent.png', 'image/jpeg');
+        self::assertSame(201, $this->upload($sent['token'], 'png', 'image/png')->getStatusCode());
+        self::assertSame('image/png', $this->fileAt('inbox/zz-sent.png'));
+
         $plain = $this->grants->create('zz-blob', null);
         self::assertSame(201, $this->upload($plain['token'], 'bytes')->getStatusCode());
         self::assertSame('application/octet-stream', $this->fileAt('inbox/zz-blob'));
@@ -155,13 +164,16 @@ final class UploadsApiTest extends WebTestCase
         }
     }
 
-    public function testThePurgeForgetsGrantsThatExpiredBeforeTheCutoff(): void
+    public function testThePurgeForgetsGrantsAWeekAfterTheyExpired(): void
     {
         $this->grants->create('zz-old.txt', null);
-        $this->grants->create('zz-new.txt', null);
-        $this->db->executeStatement("UPDATE upload_grants SET expires_at = now() - interval '31 days' WHERE path = 'inbox/zz-old.txt'");
+        $this->grants->create('zz-recent.txt', null);
+        $this->grants->create('zz-open.txt', null);
+        $this->db->executeStatement("UPDATE upload_grants SET expires_at = now() - interval '8 days' WHERE path = 'inbox/zz-old.txt'");
+        $this->db->executeStatement("UPDATE upload_grants SET expires_at = now() - interval '6 days' WHERE path = 'inbox/zz-recent.txt'");
         $purger = self::getContainer()->get(UploadGrantPurger::class);
+        // Its own 7 days, whatever the retention cutoff the daily purge passes.
         self::assertSame(1, $purger->purge(new \DateTimeImmutable('-30 days')));
-        self::assertSame(['inbox/zz-new.txt'], $this->db->fetchFirstColumn("SELECT path FROM upload_grants WHERE path LIKE 'inbox/zz-%'"));
+        self::assertSame(['inbox/zz-open.txt', 'inbox/zz-recent.txt'], $this->db->fetchFirstColumn("SELECT path FROM upload_grants WHERE path LIKE 'inbox/zz-%' ORDER BY path"));
     }
 }
