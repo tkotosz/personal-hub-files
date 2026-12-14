@@ -1,0 +1,16 @@
+# What files needs of personal-hub's connections service (its contract/connections.md): the owner
+# connects Google Drive on the admin app's Connections screen and grants it to files.
+uses:
+  google-drive:
+    # full Drive access: the scan must see what the owner adds to the hub's folder by hand
+    scopes: [https://www.googleapis.com/auth/drive]
+providers:
+  google-drive:
+    name: Google Drive
+    kind: oauth2
+    authorize_url: https://accounts.google.com/o/oauth2/v2/auth
+    token_url: https://oauth2.googleapis.com/token
+    pkce: true
+    # a refresh token, and a fresh consent each time (never include_granted_scopes: connections
+    # refuses it, it would merge the grants of every connection of the account)
+    authorize_params: { access_type: offline, prompt: consent }
