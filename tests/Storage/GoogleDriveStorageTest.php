@@ -7,6 +7,7 @@ namespace App\Tests\Storage;
 use App\Access\AccessRules;
 use App\Files\FileRecords;
 use App\Files\Files;
+use App\Files\SearchDocuments;
 use App\Files\Path;
 use App\Storage\ByteRange;
 use App\Storage\GoogleDrive\DriveClient;
@@ -69,7 +70,7 @@ final class GoogleDriveStorageTest extends KernelTestCase
             // The scan: a file added "by hand" (straight through the Drive API, as the Drive app
             // would) into the hub's folder is found; one moved out of the folder is gone.
             $container = self::getContainer();
-            $files = new Files($db, $storage, $container->get(FileRecords::class), $container->get(AccessRules::class), $container->get(EventRecorder::class), $connection, $storage);
+            $files = new Files($db, $storage, $container->get(FileRecords::class), $container->get(AccessRules::class), $container->get(EventRecorder::class), $connection, $storage, $container->get(SearchDocuments::class));
             $files->scan();
             $folder = (string) $db->fetchOne("SELECT drive_id FROM drive_folders WHERE path = 'test/moved'");
             file_put_contents($local, 'added by hand');

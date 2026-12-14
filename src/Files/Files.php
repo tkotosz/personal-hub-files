@@ -31,6 +31,7 @@ final class Files
         private readonly EventRecorder $events,
         private readonly DriveConnection $drive,
         private readonly StorageTree $tree,
+        private readonly SearchDocuments $search,
     ) {
     }
 
@@ -56,6 +57,7 @@ final class Files
             $this->db->transactional(function (Connection $db) use ($id, $ref, $size, $mediaType, $sha256, $path): void {
                 $db->executeStatement('UPDATE files SET size = ?, media_type = ?, sha256 = ?, storage_ref = ?, updated_at = now() WHERE id = ?', [$size, $mediaType, $sha256, $ref, $id]);
                 $this->events->record('files.file.updated', $id, ['id' => $id, 'path' => $path->value]);
+                $this->search->updated($id, $path->value);
             });
 
             return ['file' => $this->found($id), 'created' => false];
@@ -69,6 +71,7 @@ final class Files
                     [$id, $path->value, $path->folder(), $size, $mediaType, $sha256, $ref],
                 );
                 $this->events->record('files.file.created', $id, ['id' => $id, 'path' => $path->value]);
+                $this->search->updated($id, $path->value);
             });
         } catch (\Throwable $e) {
             $this->storage->delete($ref);
@@ -118,6 +121,7 @@ final class Files
         $this->db->transactional(function (Connection $db) use ($id, $path): void {
             $db->executeStatement('UPDATE files SET deleted_at = NULL, updated_at = now() WHERE id = ?', [$id]);
             $this->events->record('files.file.restored', $id, ['id' => $id, 'path' => $path->value]);
+            $this->search->updated($id, $path->value);
         });
 
         return $this->found($id);
@@ -143,6 +147,7 @@ final class Files
         $this->db->transactional(function (Connection $db) use ($id, $ref, $from, $to): void {
             $db->executeStatement('UPDATE files SET path = ?, folder = ?, storage_ref = ?, updated_at = now() WHERE id = ?', [$to->value, $to->folder(), $ref, $id]);
             $this->events->record('files.file.moved', $id, ['id' => $id, 'path' => $to->value, 'from' => $from->value]);
+            $this->search->updated($id, $to->value);
         });
 
         return $this->found($id);
@@ -171,6 +176,7 @@ final class Files
                     [$id, $to->value, $to->folder(), $file['size'], $file['mediaType'], $file['sha256'], $ref],
                 );
                 $this->events->record('files.file.created', $id, ['id' => $id, 'path' => $to->value]);
+                $this->search->updated($id, $to->value);
             });
         } catch (\Throwable $e) {
             $this->storage->delete($ref);
@@ -361,6 +367,7 @@ final class Files
         $this->db->transactional(function (Connection $db) use ($id, $from, $to): void {
             $db->executeStatement('UPDATE files SET path = ?, folder = ?, updated_at = now() WHERE id = ?', [$to->value, $to->folder(), $id]);
             $this->events->record('files.file.moved', $id, ['id' => $id, 'path' => $to->value, 'from' => $from]);
+            $this->search->updated($id, $to->value);
         });
     }
 
@@ -375,6 +382,7 @@ final class Files
                 [\Doctrine\DBAL\ParameterType::BOOLEAN],
             );
             $this->events->record('files.file.deleted', $id, ['id' => $id, 'path' => $file['path']]);
+            $this->search->deleted($id);
         });
     }
 
@@ -386,6 +394,7 @@ final class Files
         $this->db->transactional(function (Connection $db) use ($id, $path): void {
             $db->executeStatement('UPDATE files SET deleted_at = NULL, path = ?, folder = ?, updated_at = now() WHERE id = ?', [$path->value, $path->folder(), $id]);
             $this->events->record('files.file.restored', $id, ['id' => $id, 'path' => $path->value]);
+            $this->search->updated($id, $path->value);
         });
     }
 
@@ -402,6 +411,7 @@ final class Files
                 [$id, $path->value, $path->folder(), $object->size, $object->mediaType, $object->sha256, $ref],
             );
             $this->events->record('files.file.created', $id, ['id' => $id, 'path' => $path->value]);
+            $this->search->updated($id, $path->value);
         });
 
         return $this->found($id);
@@ -429,6 +439,7 @@ final class Files
         $this->db->transactional(function (Connection $db) use ($id, $file): void {
             $db->executeStatement('UPDATE files SET deleted_at = now() WHERE id = ?', [$id]);
             $this->events->record('files.file.deleted', $id, ['id' => $id, 'path' => $file['path']]);
+            $this->search->deleted($id);
         });
     }
 

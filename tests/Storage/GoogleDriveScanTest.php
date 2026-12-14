@@ -9,6 +9,7 @@ use App\Access\Caller;
 use App\Files\FilePurger;
 use App\Files\FileRecords;
 use App\Files\Files;
+use App\Files\SearchDocuments;
 use App\Files\FilesError;
 use App\Files\Path;
 use App\GraphQL\FileSchema;
@@ -49,7 +50,7 @@ final class GoogleDriveScanTest extends KernelTestCase
         $this->storage = new GoogleDriveStorage($client, $this->db, 'personal-hub');
         $records = $container->get(FileRecords::class);
         $access = $container->get(AccessRules::class);
-        $this->files = new Files($this->db, $this->storage, $records, $access, $container->get(EventRecorder::class), $this->connection, $this->storage);
+        $this->files = new Files($this->db, $this->storage, $records, $access, $container->get(EventRecorder::class), $this->connection, $this->storage, $container->get(SearchDocuments::class));
         $this->schema = new FileSchema($this->files, $records, $access, $this->connection, $client, new NullLogger(), self::$kernel->getProjectDir() . '/schema', 'google-drive');
     }
 

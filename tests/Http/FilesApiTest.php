@@ -93,6 +93,28 @@ final class FilesApiTest extends WebTestCase
         self::assertSame(['files.file.created', 'files.file.updated'], $this->events($file['id']));
     }
 
+    public function testEachChangeSendsTheFilesSearchDocument(): void
+    {
+        $file = $this->json($this->send('PUT', '/files/owner-notes/2026/Ősz túra.txt', 'owner', 'x'));
+        $document = $this->lastSearchDocument($file['id']);
+        self::assertSame('file', $document['type']);
+        self::assertSame($file['id'], $document['id']);
+        self::assertSame('Ősz túra.txt', $document['title']);
+        self::assertSame('owner-notes 2026', $document['text']);
+        self::assertSame('/browse?path=owner-notes%2F2026&file=' . $file['id'], $document['link']);
+        self::assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/', $document['date']);
+
+        $this->send('POST', '/move', 'owner', (string) json_encode(['from' => 'owner-notes/2026/Ősz túra.txt', 'to' => 'owner-notes/kept.txt']));
+        self::assertSame('kept.txt', $this->lastSearchDocument($file['id'])['title']);
+        $this->send('DELETE', '/files/owner-notes/kept.txt');
+
+        self::assertSame(
+            ['files.file.created', 'files.searchDocument.updated', 'files.file.moved', 'files.searchDocument.updated', 'files.file.deleted', 'files.searchDocument.deleted'],
+            $this->allEvents($file['id']),
+        );
+        self::assertSame(['type' => 'file', 'id' => $file['id']], $this->lastSearchDocument($file['id']));
+    }
+
     public function testRangesAndHead(): void
     {
         $this->send('PUT', '/files/owner-notes/digits.txt', 'owner', '0123456789');
@@ -277,9 +299,27 @@ final class FilesApiTest extends WebTestCase
         return array_map(static fn (array $item): array => [(string) $item['type'], (string) $item['path']], $items);
     }
 
-    /** @return list<string> event types in the outbox for one file, oldest first */
+    /** @return list<string> event types in the outbox for one file, oldest first (its search documents left out) */
     private function events(string $id): array
     {
+        return array_values(array_filter(
+            $this->allEvents($id),
+            static fn (string $type): bool => !str_starts_with($type, 'files.searchDocument.'),
+        ));
+    }
+
+    /** @return list<string> every event type in the outbox for one file, oldest first */
+    private function allEvents(string $id): array
+    {
         return array_map('strval', $this->db->fetchFirstColumn("SELECT body::jsonb->>'type' FROM messenger_messages WHERE queue_name = 'outbox' AND body::jsonb->>'subject' = ? ORDER BY id", [$id]));
+    }
+
+    /** @return array<string, mixed> the data of the last search document event for one file */
+    private function lastSearchDocument(string $id): array
+    {
+        $body = $this->db->fetchOne("SELECT body FROM messenger_messages WHERE queue_name = 'outbox' AND body::jsonb->>'subject' = ? AND body::jsonb->>'type' LIKE 'files.searchDocument.%' ORDER BY id DESC LIMIT 1", [$id]);
+        $event = json_decode((string) $body, true);
+
+        return is_array($event) && is_array($event['data'] ?? null) ? $event['data'] : [];
     }
 }

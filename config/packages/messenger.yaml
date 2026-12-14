@@ -20,6 +20,19 @@ framework:
                     delay:
                         exchange_name: files.delays
                         queue_name_pattern: 'files.delay_%%exchange_name%%_%%routing_key%%_%%delay%%'
+            # The search service's requests (personal-hub contract/search.md): the `files` queue on
+            # the events exchange, bound to search.reindex.requested only.
+            search:
+                dsn: '%env(MESSAGE_BROKER_DSN)%'
+                serializer: Tkotosz\CloudEventsOutbox\Messenger\CloudEventSerializer
+                options:
+                    exchange: { name: events, type: topic }
+                    queues:
+                        files: { binding_keys: [search.reindex.requested] }
+                    delay:
+                        exchange_name: files.delays
+                        queue_name_pattern: 'files.delay_%%exchange_name%%_%%routing_key%%_%%delay%%'
+                retry_strategy: { max_retries: 3, delay: 60000 }
             failed:
                 dsn: 'doctrine://default?queue_name=failed&table_name=messenger_messages&auto_setup=false'
                 serializer: Tkotosz\CloudEventsOutbox\Messenger\CloudEventSerializer
