@@ -15,6 +15,7 @@ use App\Files\Path;
 use App\GraphQL\FileSchema;
 use App\Storage\GoogleDrive\DriveClient;
 use App\Storage\GoogleDrive\DriveConnection;
+use App\Uploads\UploadGrants;
 use App\Storage\GoogleDrive\GoogleDriveStorage;
 use App\Storage\OutsideHubFolder;
 use App\Tests\Support\FakeDrive;
@@ -51,7 +52,7 @@ final class GoogleDriveScanTest extends KernelTestCase
         $records = $container->get(FileRecords::class);
         $access = $container->get(AccessRules::class);
         $this->files = new Files($this->db, $this->storage, $records, $access, $container->get(EventRecorder::class), $this->connection, $this->storage, $container->get(SearchDocuments::class));
-        $this->schema = new FileSchema($this->files, $records, $access, $this->connection, $client, new NullLogger(), self::$kernel->getProjectDir() . '/schema', 'google-drive');
+        $this->schema = new FileSchema($this->files, $records, $access, $this->connection, $client, $container->get(UploadGrants::class), new NullLogger(), self::$kernel->getProjectDir() . '/schema', 'google-drive', '');
     }
 
     protected function tearDown(): void

@@ -154,6 +154,22 @@ final class Files
     }
 
     /**
+     * Moves a file by id to a path (GraphQL's moveFile). `$overwrite` as for move.
+     *
+     * @return array<string, mixed> the moved file
+     */
+    public function moveById(Caller $caller, string $id, string $to, bool $overwrite): array
+    {
+        $file = $this->records->findById($id);
+        if ($file === null || $file['deletedAt'] !== null) {
+            throw FilesError::notFound('File');
+        }
+        $from = Path::parseFile((string) $file['path']) ?? throw FilesError::invalidPath((string) $file['path']);
+
+        return $this->move($caller, $from, Path::parseFile($to) ?? throw FilesError::invalidPath($to), $overwrite);
+    }
+
+    /**
      * Copies a file (the copy gets a new id). `$overwrite` as for move.
      *
      * @return array<string, mixed> the copy

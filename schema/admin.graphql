@@ -94,6 +94,20 @@ type FilePayload {
   userErrors: [UserError!]!
 }
 
+"A one-use upload URL into the owner's `inbox/` folder: the bytes go there with an HTTP PUT, not GraphQL."
+type UploadUrl {
+  "PUT the file's bytes here once, before expiresAt. No other credential is needed; a second PUT is refused."
+  url: String!
+  "Where the file will be: `inbox/<name>`, or `inbox/<name> (2).<ext>` and so on when that name is taken."
+  path: String!
+  expiresAt: DateTime!
+}
+
+type UploadUrlPayload {
+  upload: UploadUrl
+  userErrors: [UserError!]!
+}
+
 type DirectoryPayload {
   directory: Directory
   userErrors: [UserError!]!
@@ -141,6 +155,10 @@ type Query {
 type Mutation {
   "Soft delete (restorable for 30 days)."
   deleteFile(id: ID!): FilePayload!
+  "Moves (or renames) a file to `to`, a path in any folder the caller may write; it keeps its id. An existing file at `to` is a CONFLICT, unless `overwrite` soft-deletes it first (restorable)."
+  moveFile(id: ID!, to: String!, overwrite: Boolean = false): FilePayload!
+  "Owner only: a one-use upload URL for one file into `inbox/`, valid for 15 minutes. `name` is the file name (no `/`); `mediaType` is used when the upload sends no Content-Type."
+  createUploadUrl(name: String!, mediaType: String): UploadUrlPayload!
   "Undo a delete, when no other file took the path meanwhile (refused, LEFT_STORAGE, for a file moved out of the hub's Drive folder or deleted for good in Drive by hand)."
   restoreFile(id: ID!): FilePayload!
   "Creates a directory (and the ones above it): an empty folder, in Google Drive too. Existing already is fine (the directory is returned)."

@@ -51,7 +51,9 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
   also the `StorageTree` the scan walks), `ReadCache` (Drive content on the cache volume, by
   sha256).
 - `src/Scan/`: the hourly scan of the hub's Drive folder on the worker (scheduler `drive`).
-- `src/Http/`: the HTTP API (`FilesController`), GraphQL, health and metrics.
+- `src/Http/`: the HTTP API (`FilesController`), one-use uploads (`UploadsController`), GraphQL,
+  health and metrics.
+- `src/Uploads/`: upload grants (one-use URLs into `inbox/`, only the token's sha256 kept) and their purge.
 - `schema/admin.graphql`: the admin subgraph (no public one).
 - `mcp-tools/admin.graphql`: its tools for Claude (`McpToolsController` serves it).
 - `compose.dev.yaml`: the standalone checks; `compose.platform-dev.yaml`: `make dev`'s image swap.
@@ -64,6 +66,8 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
   platform (login-check, the gateways). `/health`, `/metrics` and `{ _service { sdl } }` need
   none.
 - A service reaches its own folder and the folders its labels grant; the owner every folder.
+- `PUT /uploads/<token>` is the one request without an identity token: the token is checked and
+  used up before the body is read, and the file is the owner's, in `inbox/`, never replacing one.
 - Bytes never go through GraphQL; uploads and downloads stream (nothing holds a whole file in
   memory).
 - The storage is written first, then the record and its event in one transaction.

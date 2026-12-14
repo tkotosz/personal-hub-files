@@ -36,7 +36,7 @@ final class FilesController
         private readonly FileRecords $records,
         private readonly Storage $storage,
         private readonly LoggerInterface $logger,
-        private readonly string $spoolDirectory,
+        private readonly Spool $spool,
         private readonly int $maxFileSize,
     ) {
     }
@@ -47,7 +47,7 @@ final class FilesController
         return $this->handle($request, function (Caller $caller) use ($request, $path): Response {
             $target = Path::parseFile($path) ?? throw FilesError::invalidPath($path);
             $this->files->mayWrite($caller, $target);
-            [$spooled, $sha256, $size] = $this->spool($request);
+            [$spooled, $sha256, $size] = $this->spool->body($request, $this->maxFileSize);
             try {
                 $mediaType = trim(explode(';', (string) $request->headers->get('Content-Type', ''))[0]) ?: 'application/octet-stream';
                 $result = $this->files->put($caller, $target, $spooled, $sha256, $size, $mediaType, $request->headers->get('If-None-Match') === '*');
@@ -225,51 +225,6 @@ final class FilesController
                 $this->logger->error('A file ended early while it was sent.', ['missingBytes' => $left]);
             }
         }, $status, $headers);
-    }
-
-    /**
-     * Copies the request body to a local file, hashing it on the way, within the size limit.
-     *
-     * @return array{0: string, 1: string, 2: int} the local file, its sha256 and size
-     */
-    private function spool(Request $request): array
-    {
-        $declared = $request->headers->get('Content-Length');
-        if ($declared !== null && (int) $declared > $this->maxFileSize) {
-            throw FilesError::tooLarge($this->maxFileSize);
-        }
-        if (!is_dir($this->spoolDirectory)) {
-            @mkdir($this->spoolDirectory, 0o770, true);
-        }
-        $local = tempnam($this->spoolDirectory, 'upload-');
-        $target = $local === false ? false : fopen($local, 'wb');
-        if ($local === false || $target === false) {
-            throw new \RuntimeException(sprintf('Could not write to %s.', $this->spoolDirectory));
-        }
-        $source = $request->getContent(true);
-        $hash = hash_init('sha256');
-        $size = 0;
-        try {
-            while (!feof($source)) {
-                $chunk = fread($source, self::CHUNK);
-                if ($chunk === false || $chunk === '') {
-                    continue;
-                }
-                $size += strlen($chunk);
-                if ($size > $this->maxFileSize) {
-                    throw FilesError::tooLarge($this->maxFileSize);
-                }
-                hash_update($hash, $chunk);
-                fwrite($target, $chunk);
-            }
-        } catch (\Throwable $e) {
-            fclose($target);
-            @unlink($local);
-            throw $e;
-        }
-        fclose($target);
-
-        return [$local, hash_final($hash), $size];
     }
 
     /** @return array{0: Path, 1: Path, 2: bool} from, to, and whether an existing target is replaced */

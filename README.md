@@ -18,6 +18,16 @@ make dev     # this checkout in a running personal-hub, instead of the pinned im
 A platform service: personal-hub runs it from a pinned image (no deploy of its own). A release
 is a `v<VERSION>` tag (the image workflow publishes the image), then a pin bump in personal-hub.
 
+## Uploads from Claude
+
+A file attached to a claude.ai chat reaches the hub without the admin app: the `files_upload_url`
+tool (GraphQL `createUploadUrl`, owner only) makes a one-use URL, valid for 15 minutes, and Claude's
+code sandbox sends the file there with `curl -T`. personal-hub routes `api.<domain>/uploads/` to
+`PUT /uploads/<token>` (personal-hub `contract/files.md`, "Uploads"). The file lands in `inbox/`
+(`inbox/<name>`, or `<name> (2)` and so on), and `files_move` (`moveFile`) files it away.
+`FILES_UPLOAD_URL` is the public base of those URLs (empty: no uploads), `FILES_UPLOAD_MAX_SIZE`
+their size limit (default 200 MB). The daily purge forgets grants 7 days after they expire.
+
 ## Search
 
 Files are findable through the platform's search service (personal-hub `contract/search.md`): a

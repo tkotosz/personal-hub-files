@@ -200,4 +200,49 @@ final class FileSchemaTest extends KernelTestCase
         $invalid = $this->query(Caller::owner(), 'mutation { createDirectory(path: "../x") { userErrors { code } } }');
         self::assertSame('INVALID_PATH', $invalid['data']['createDirectory']['userErrors'][0]['code']);
     }
+    public function testTheOwnerMovesAFileAnywhere(): void
+    {
+        $id = $this->put(Caller::owner(), 'inbox/zz-move.txt', 'move me');
+        $moved = $this->query(Caller::owner(), 'mutation($id: ID!, $to: String!) { moveFile(id: $id, to: $to) { file { id path } userErrors { code } } }', ['id' => $id, 'to' => 'zz-docs/2026/moved.txt']);
+        self::assertSame(['file' => ['id' => $id, 'path' => 'zz-docs/2026/moved.txt'], 'userErrors' => []], $moved['data']['moveFile']);
+
+        $other = $this->put(Caller::owner(), 'inbox/zz-other.txt', 'other');
+        $conflict = $this->query(Caller::owner(), 'mutation($id: ID!, $to: String!) { moveFile(id: $id, to: $to) { file { id } userErrors { path code } } }', ['id' => $other, 'to' => 'zz-docs/2026/moved.txt']);
+        self::assertSame(['file' => null, 'userErrors' => [['path' => ['to'], 'code' => 'CONFLICT']]], $conflict['data']['moveFile']);
+
+        $overwritten = $this->query(Caller::owner(), 'mutation($id: ID!, $to: String!) { moveFile(id: $id, to: $to, overwrite: true) { file { path } userErrors { code } } }', ['id' => $other, 'to' => 'zz-docs/2026/moved.txt']);
+        self::assertSame(['file' => ['path' => 'zz-docs/2026/moved.txt'], 'userErrors' => []], $overwritten['data']['moveFile']);
+
+        $invalid = $this->query(Caller::owner(), 'mutation($id: ID!) { moveFile(id: $id, to: "no-folder") { userErrors { code } } }', ['id' => $other]);
+        self::assertSame('INVALID_PATH', $invalid['data']['moveFile']['userErrors'][0]['code']);
+    }
+
+    public function testAServiceMovesOnlyWithinFoldersItMayWrite(): void
+    {
+        $id = $this->put(Caller::service('activities'), 'activities/zz-ride.fit', 'fit');
+        $refused = $this->query(Caller::service('activities'), 'mutation($id: ID!) { moveFile(id: $id, to: "inbox/zz-ride.fit") { file { id } userErrors { code } } }', ['id' => $id]);
+        self::assertSame(['file' => null, 'userErrors' => [['code' => 'FORBIDDEN']]], $refused['data']['moveFile']);
+        $notFound = $this->query(Caller::owner(), 'mutation { moveFile(id: "01890000-0000-7000-8000-000000000000", to: "zz-docs/x.txt") { userErrors { code } } }');
+        self::assertSame('NOT_FOUND', $notFound['data']['moveFile']['userErrors'][0]['code']);
+    }
+
+    public function testOnlyTheOwnerMakesUploadUrls(): void
+    {
+        $made = $this->query(Caller::owner(), 'mutation { createUploadUrl(name: "zz-upload.pdf", mediaType: "application/pdf") { upload { url path expiresAt } userErrors { code } } }');
+        $upload = $made['data']['createUploadUrl']['upload'];
+        self::assertSame([], $made['data']['createUploadUrl']['userErrors']);
+        self::assertSame('inbox/zz-upload.pdf', $upload['path']);
+        self::assertMatchesRegularExpression('#^https://api\.localhost/uploads/[A-Za-z0-9_-]{43}$#', $upload['url']);
+        $minutes = ((new \DateTimeImmutable($upload['expiresAt']))->getTimestamp() - time()) / 60;
+        self::assertEqualsWithDelta(15, $minutes, 0.5);
+        // Only the token's hash is kept.
+        $token = substr($upload['url'], strrpos($upload['url'], '/') + 1);
+        self::assertSame(hash('sha256', $token), $this->db->fetchOne("SELECT token_hash FROM upload_grants WHERE path = 'inbox/zz-upload.pdf'"));
+
+        $invalid = $this->query(Caller::owner(), 'mutation { createUploadUrl(name: "a/b.pdf") { upload { url } userErrors { path code } } }');
+        self::assertSame(['upload' => null, 'userErrors' => [['path' => ['name'], 'code' => 'INVALID_PATH']]], $invalid['data']['createUploadUrl']);
+
+        $service = $this->query(Caller::service('activities'), 'mutation { createUploadUrl(name: "x.pdf") { upload { url } userErrors { code } } }');
+        self::assertSame(['upload' => null, 'userErrors' => [['code' => 'FORBIDDEN']]], $service['data']['createUploadUrl']);
+    }
 }

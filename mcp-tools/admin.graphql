@@ -1,6 +1,8 @@
-# The files service's tools for Claude: what the admin app's Files screen does, except moving
-# bytes (a model cannot carry files: uploads and downloads happen in the admin app, and these
-# tools hand the owner a link to it). `{ADMIN_URL}` is the admin app's address.
+# The files service's tools for Claude: what the admin app's Files screen does. Bytes never go
+# through a tool: downloads happen in the admin app (these tools hand the owner a link), and a
+# file attached to a claude.ai chat goes into inbox/ through a one-use upload URL
+# (files_upload_url) that Claude's own sandbox sends the file to. `{ADMIN_URL}` is the admin app's
+# address.
 
 query FilesList($folder: String, $prefix: String, $first: Int = 20, $after: String)
 @mcpTool(name: "files_list", description: "Lists the owner's files (stored in their Google Drive through the hub), newest first, deleted ones left out. `folder` limits to one folder (the first segment of a path, e.g. a service's own folder or a shared one like `activities`), `prefix` to paths starting with it. Page with `after` = the previous page's endCursor. `folders` lists the folders with their file counts (empty ones too); files_browse shows what is in a folder, subfolders included. To open, play or download a file the owner uses {ADMIN_URL}/browse?file=<id>.") {
@@ -17,8 +19,24 @@ query FilesGet($id: ID!)
   file(id: $id) { id path folder name size mediaType sha256 createdAt updatedAt deletedAt }
 }
 
+mutation FilesUploadUrl($name: String!, $mediaType: String)
+@mcpTool(name: "files_upload_url", description: "Puts a file the owner attached to this chat into the hub. Returns a one-use URL valid for 15 minutes and the path the file will get, `inbox/<name>` (with ` (2)`, ` (3)` … when the name is taken). Then, with your code execution tool (not a connector), send the file there: `curl -sS -w '\\n%{http_code}\\n' -T '<file>' -H 'Content-Type: <mediaType>' '<url>'`. Attached files are in /mnt/user-data/uploads/ with a random prefix before the real name (`7ec794c3-invoice.pdf`): pass the name without that prefix (`invoice.pdf`). 201 means it is in the hub; the answer is the file's JSON (id, path). One URL per file and one try each: after a failure ask for a new URL. A 403 or a connection error from a proxy (not JSON from the hub) means the hub's API address is not in the owner's claude.ai settings, Capabilities → \"Allowed websites\": tell the owner, or fall back to files_upload_link. Then move the file where it belongs with files_move (a path in any folder, e.g. `documents/2026/invoice.pdf`).") {
+  createUploadUrl(name: $name, mediaType: $mediaType) {
+    upload { url path expiresAt }
+    userErrors { path code message }
+  }
+}
+
+mutation FilesMove($id: ID!, $to: String!, $overwrite: Boolean = false)
+@mcpTool(name: "files_move", description: "Moves or renames a file: `to` is its new full path, `<folder>/<rest>` (e.g. `documents/2026/invoice.pdf`); missing directories are made. It keeps its id. An existing file at `to` is refused (CONFLICT) unless `overwrite` is true, which deletes that file first (restorable for 30 days). userErrors explains a refusal.") {
+  moveFile(id: $id, to: $to, overwrite: $overwrite) {
+    file { id path updatedAt }
+    userErrors { path code message }
+  }
+}
+
 query FilesUploadLink
-@mcpTool(name: "files_upload_link", description: "For when the owner wants to add files: files cannot be sent through the chat, so they are uploaded in the admin app. Returns the existing folders; give the owner the link {ADMIN_URL}/browse?upload=1&path=<path> with the folder they want (a folder like `documents`, or a directory below one like `documents/2026`; a new one works too and is made on upload). Files the owner puts into Google Drive's personal-hub/<folder> themselves join too, within the hour or at once with files_check_drive.") {
+@mcpTool(name: "files_upload_link", description: "For files the owner wants to upload themselves in the admin app: from their device, or when files_upload_url cannot reach the hub. Returns the existing folders; give the owner the link {ADMIN_URL}/browse?upload=1&path=<path> with the folder they want (a folder like `documents`, or a directory below one like `documents/2026`; a new one works too and is made on upload). Files the owner puts into Google Drive's personal-hub/<folder> themselves join too, within the hour or at once with files_check_drive. For a file attached to this chat use files_upload_url instead.") {
   folders { name fileCount }
 }
 

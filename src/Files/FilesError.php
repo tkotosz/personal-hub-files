@@ -33,6 +33,12 @@ final class FilesError extends \RuntimeException
         return new self('unauthenticated', 'No valid identity token.');
     }
 
+    /** An upload URL whose token is unknown, used or expired. */
+    public static function uploadRefused(): self
+    {
+        return new self('unauthenticated', 'This upload URL is unknown, used or expired: ask for a new one.');
+    }
+
     public static function forbidden(string $folder): self
     {
         return new self('forbidden', sprintf('No access to the folder "%s".', $folder));
