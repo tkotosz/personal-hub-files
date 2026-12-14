@@ -30,7 +30,7 @@
         "symfony/yaml": "8.1.*",
         "tkotosz/cloudevents-outbox": "0.1.1",
         "tkotosz/graphql-federation": "0.1.1",
-        "tkotosz/personal-hub-sdk": "dev-connections-client",
+        "tkotosz/personal-hub-sdk": "0.2.0",
         "webonyx/graphql-php": "^15.39"
     },
     "require-dev": {
@@ -93,11 +93,5 @@
             "disable_dotenv": true
         }
     },
-    "description": "files: the platform's files, in the owner's Google Drive",
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "https://github.com/tkotosz/personal-hub-sdk"
-        }
-    ]
+    "description": "files: the platform's files, in the owner's Google Drive"
 }
