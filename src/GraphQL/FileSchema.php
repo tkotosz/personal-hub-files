@@ -61,8 +61,6 @@ final class FileSchema
             'Mutation.createDirectory' => fn ($root, array $args): array => $this->createDirectory($who(), (string) $args['path']),
             'Mutation.deleteDirectory' => fn ($root, array $args): array => $this->deleteDirectory($who(), (string) $args['path']),
             'Mutation.scanDrive' => fn (): array => $this->scanDrive($who()),
-            'Mutation.connectGoogleDrive' => fn ($root, array $args): array => $this->connect($who(), (string) $args['code'], (string) $args['redirectUri'], (string) $args['codeVerifier']),
-            'Mutation.disconnectGoogleDrive' => fn (): array => $this->disconnect($who()),
         ], [
             'File' => fn (array $key): ?array => $caller === null ? null : $this->visible($caller, $this->records->findById((string) $key['id'])),
         ], $this->logger);
@@ -101,7 +99,11 @@ final class FileSchema
             throw new GraphQLUserError('Only the owner sees the Drive connection.');
         }
 
-        return ['storage' => $this->storageName, ...$this->drive->status()];
+        return [
+            'storage' => $this->storageName,
+            'connected' => $this->storageName === 'google-drive' && $this->driveClient->isConnected(),
+            ...$this->drive->status(),
+        ];
     }
 
     /** @return ?array{path: string, name: string, folder: string} */
@@ -210,32 +212,6 @@ final class FileSchema
     private static function userError(FilesError $error, array $path): array
     {
         return ['path' => $path, 'code' => strtoupper($error->errorCode), 'message' => $error->getMessage()];
-    }
-
-    /** @return array<string, mixed> */
-    private function connect(Caller $caller, string $code, string $redirectUri, string $codeVerifier): array
-    {
-        if (!$caller->isOwner()) {
-            return ['drive' => null, 'userErrors' => [['path' => null, 'code' => 'FORBIDDEN', 'message' => 'Only the owner connects Google Drive.']]];
-        }
-        try {
-            $this->driveClient->connect($code, $redirectUri, $codeVerifier);
-        } catch (\RuntimeException $e) {
-            return ['drive' => null, 'userErrors' => [['path' => ['code'], 'code' => 'GOOGLE_REFUSED', 'message' => $e->getMessage()]]];
-        }
-
-        return ['drive' => $this->driveStatus($caller), 'userErrors' => []];
-    }
-
-    /** @return array<string, mixed> */
-    private function disconnect(Caller $caller): array
-    {
-        if (!$caller->isOwner()) {
-            return ['drive' => null, 'userErrors' => [['path' => null, 'code' => 'FORBIDDEN', 'message' => 'Only the owner disconnects Google Drive.']]];
-        }
-        $this->drive->forget();
-
-        return ['drive' => $this->driveStatus($caller), 'userErrors' => []];
     }
 
     /**

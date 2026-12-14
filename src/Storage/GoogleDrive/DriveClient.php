@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Storage\GoogleDrive;
 
+use PersonalHub\Sdk\Connections\Connections;
+use PersonalHub\Sdk\Connections\ConnectionsUnavailable;
+use PersonalHub\Sdk\Connections\NoCredential;
 use Symfony\Component\HttpClient\Response\StreamWrapper;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * The few Drive API calls the files service makes, over plain HTTP: access tokens from the
- * owner's refresh token, JSON calls, resumable uploads, streamed reads. The connection has full
+ * The few Drive API calls the files service makes, over plain HTTP: access tokens from
+ * personal-hub's connections service (public/connections.yaml), JSON calls, resumable uploads,
+ * streamed reads. The connection has full
  * Drive access (scope `drive`); GoogleDriveStorage keeps every call inside the hub's root folder.
  */
 final class DriveClient
@@ -18,51 +22,30 @@ final class DriveClient
     /** Full Drive access: the scan must see files the owner adds to the hub's folder by hand. */
     public const SCOPE = 'https://www.googleapis.com/auth/drive';
     private const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
-    private const TOKEN = 'https://oauth2.googleapis.com/token';
+    /** The provider, as files' connections.yaml names it. */
+    public const PROVIDER = 'google-drive';
     private const CHUNK = 16 * 1024 * 1024;
 
-    private ?string $accessToken = null;
-    private int $expiresAt = 0;
+    /** the token the account was last checked with */
+    private ?string $checkedToken = null;
 
     public function __construct(
         private readonly HttpClientInterface $http,
         private readonly DriveConnection $connection,
-        private readonly string $clientId,
-        private readonly string $clientSecret,
+        private readonly Connections $connections,
     ) {
     }
 
+    /** Whether files gets a Drive token from connections now. */
     public function isConnected(): bool
     {
-        return $this->connection->refreshToken() !== null;
-    }
+        try {
+            $this->connections->credential(self::PROVIDER);
 
-    /**
-     * Trades an authorization code (from the admin app's Google login, with PKCE) for a refresh
-     * token, and remembers it with the account's email address. Refused when Google granted less
-     * than full Drive access (the owner can untick it on the consent screen).
-     */
-    public function connect(string $code, string $redirectUri, string $codeVerifier): string
-    {
-        $answer = $this->http->request('POST', self::TOKEN, ['body' => [
-            'code' => $code, 'client_id' => $this->clientId, 'client_secret' => $this->clientSecret,
-            'redirect_uri' => $redirectUri, 'grant_type' => 'authorization_code', 'code_verifier' => $codeVerifier,
-        ]])->toArray(false);
-        $refreshToken = $answer['refresh_token'] ?? null;
-        if (!is_string($refreshToken)) {
-            throw new \RuntimeException('Google gave no refresh token: ' . (is_string($answer['error_description'] ?? null) ? $answer['error_description'] : (is_string($answer['error'] ?? null) ? $answer['error'] : 'no reason')));
+            return true;
+        } catch (NoCredential | ConnectionsUnavailable) {
+            return false;
         }
-        $granted = explode(' ', is_string($answer['scope'] ?? null) ? $answer['scope'] : '');
-        if (!in_array(self::SCOPE, $granted, true)) {
-            throw new \RuntimeException('Google Drive was connected without full access: the hub needs "See, edit, create and delete all of your Google Drive files" to see what you add to its folder by hand. Connect again and allow it.');
-        }
-        $this->accessToken = is_string($answer['access_token'] ?? null) ? $answer['access_token'] : null;
-        $this->expiresAt = time() + (is_int($answer['expires_in'] ?? null) ? $answer['expires_in'] : 0) - 60;
-        $about = $this->http->request('GET', self::API . '/about?fields=user(emailAddress)', ['auth_bearer' => $this->accessToken])->toArray(false);
-        $account = is_array($about['user'] ?? null) && is_string($about['user']['emailAddress'] ?? null) ? $about['user']['emailAddress'] : null;
-        $this->connection->save($refreshToken, $account);
-
-        return $account ?? '';
     }
 
     /**
@@ -158,29 +141,36 @@ final class DriveClient
         return StreamWrapper::createResource($response, $this->http);
     }
 
+    /**
+     * The access token, from personal-hub's connections service (it refreshes it). A new token is
+     * checked once for its account: another Google account than before means the cached ids of the
+     * hub's Drive folders belong to the old one, so DriveConnection forgets them.
+     */
     private function accessToken(): string
     {
-        if ($this->accessToken !== null && time() < $this->expiresAt) {
-            return $this->accessToken;
+        try {
+            $credential = $this->connections->credential(self::PROVIDER);
+        } catch (NoCredential $e) {
+            $error = sprintf('Google Drive is not connected (%s): connect it and grant it to files on the Connections screen.', $e->reason);
+            $this->connection->recordError($error);
+            throw new \RuntimeException($error, 0, $e);
+        } catch (ConnectionsUnavailable $e) {
+            throw new \RuntimeException('connections did not answer for Google Drive: ' . $e->getMessage(), 0, $e);
         }
-        $refreshToken = $this->connection->refreshToken();
-        if ($refreshToken === null) {
-            throw new \RuntimeException('Google Drive is not connected (connect it in the admin app).');
-        }
-        $response = $this->http->request('POST', self::TOKEN, ['body' => [
-            'client_id' => $this->clientId, 'client_secret' => $this->clientSecret,
-            'refresh_token' => $refreshToken, 'grant_type' => 'refresh_token',
-        ]]);
-        $answer = $response->toArray(false);
-        if (!is_string($answer['access_token'] ?? null)) {
-            $error = 'Google refused the refresh token: ' . (is_string($answer['error'] ?? null) ? $answer['error'] : (string) $response->getStatusCode());
+        if ($credential->scopes !== [] && !in_array(self::SCOPE, $credential->scopes, true)) {
+            $error = 'Google Drive was connected without full access: the hub needs "See, edit, create and delete all of your Google Drive files" to see what you add to its folder by hand. Connect it again and allow it.';
             $this->connection->recordError($error);
             throw new \RuntimeException($error);
         }
+        $token = (string) $credential->accessToken;
+        if ($token !== $this->checkedToken) {
+            $about = $this->http->request('GET', self::API . '/about?fields=user(emailAddress)', ['auth_bearer' => $token])->toArray(false);
+            $account = is_array($about['user'] ?? null) && is_string($about['user']['emailAddress'] ?? null) ? $about['user']['emailAddress'] : null;
+            $this->connection->useAccount($account);
+            $this->checkedToken = $token;
+        }
         $this->connection->recordError(null);
-        $this->accessToken = $answer['access_token'];
-        $this->expiresAt = time() + (is_int($answer['expires_in'] ?? null) ? $answer['expires_in'] : 3600) - 60;
 
-        return $this->accessToken;
+        return $token;
     }
 }

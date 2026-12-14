@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "83ff22a4a7f4369d451a8028ed005e2c",
+    "content-hash": "a8580c6e039a81de8e5491d8babf8cbc",
     "packages": [
         {
             "name": "artprima/prometheus-metrics-bundle",
@@ -6223,16 +6223,16 @@
         },
         {
             "name": "tkotosz/personal-hub-sdk",
-            "version": "0.1.0",
+            "version": "0.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/personal-hub-sdk.git",
-                "reference": "619d263c2777fcd4a550a0a4ff28978853e2b664"
+                "reference": "9bb2d9bcace3e184ed33893648d4ba4b1988992b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/personal-hub-sdk/zipball/619d263c2777fcd4a550a0a4ff28978853e2b664",
-                "reference": "619d263c2777fcd4a550a0a4ff28978853e2b664",
+                "url": "https://api.github.com/repos/tkotosz/personal-hub-sdk/zipball/9bb2d9bcace3e184ed33893648d4ba4b1988992b",
+                "reference": "9bb2d9bcace3e184ed33893648d4ba4b1988992b",
                 "shasum": ""
             },
             "require": {
@@ -6244,12 +6244,14 @@
                 "psr/http-server-handler": "^1.0",
                 "psr/http-server-middleware": "^1.0",
                 "psr/log": "^2.0 || ^3.0",
-                "symfony/console": "^7.4 || ^8.0"
+                "symfony/console": "^7.4 || ^8.0",
+                "symfony/http-client-contracts": "^3.5"
             },
             "require-dev": {
                 "nyholm/psr7": "^1.8.2",
                 "phpstan/phpstan": "^2.4",
                 "phpunit/phpunit": "^13.5",
+                "symfony/http-client": "^7.4 || ^8.0",
                 "symfony/http-kernel": "^7.4 || ^8.0",
                 "symfony/polyfill-php83": "^1.30",
                 "symfony/scheduler": "^7.4 || ^8.0"
@@ -6279,10 +6281,10 @@
             ],
             "support": {
                 "issues": "https://github.com/tkotosz/personal-hub-sdk/issues",
-                "source": "https://github.com/tkotosz/personal-hub-sdk/tree/0.1.0"
+                "source": "https://github.com/tkotosz/personal-hub-sdk/tree/0.2.0"
             },
-            "time": "2026-12-11T16:15:44+00:00",
-            "published-time": "2026-12-11T16:44:27+00:00"
+            "time": "2026-12-14T16:38:13+00:00",
+            "published-time": "2026-12-14T16:38:26+00:00"
         },
         {
             "name": "webonyx/graphql-php",

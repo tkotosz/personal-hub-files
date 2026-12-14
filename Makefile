@@ -8,7 +8,7 @@ RUN := $(DEV) run --rm --no-TTY
 IMAGE := tkotosz/personal-hub-files
 # This repository's release: personal-hub's compose.yaml pins tkotosz/personal-hub-files:<VERSION>
 # (a release: bump it, tag vVERSION, push; the image workflow publishes it).
-VERSION := 0.3.2
+VERSION := 0.4.0
 PLATFORM := docker compose --project-directory $(PLATFORM_DIR) -f $(PLATFORM_DIR)/compose.yaml
 CONTAINERS := files-migrate files files-worker
 
@@ -41,6 +41,6 @@ serve: ## The service on http://127.0.0.1:58100 with local-disk storage (tokens:
 serve-down:
 	$(DEV) --profile serve --profile tools down -v
 
-test-drive: ## The Google Drive adapter against the real Drive (DRIVE_TEST_* in the environment, full Drive access; a folder personal-hub-test-k, deleted after)
+test-drive: ## The Google Drive adapter against the real Drive (DRIVE_TEST_ACCESS_TOKEN in the environment, full Drive access; a folder personal-hub-test-k, deleted after)
 	$(DEV) build -q files-dev
-	$(RUN) -e DRIVE_TEST_CLIENT_ID -e DRIVE_TEST_CLIENT_SECRET -e DRIVE_TEST_REFRESH_TOKEN files-dev vendor/bin/phpunit --filter GoogleDriveStorageTest
+	$(RUN) -e DRIVE_TEST_ACCESS_TOKEN files-dev vendor/bin/phpunit --filter GoogleDriveStorageTest

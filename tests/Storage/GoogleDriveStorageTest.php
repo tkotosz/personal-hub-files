@@ -16,6 +16,10 @@ use App\Storage\GoogleDrive\GoogleDriveStorage;
 use Doctrine\DBAL\Connection;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Psr\Clock\ClockInterface;
+use PersonalHub\Sdk\Connections\Connections;
 use Tkotosz\CloudEventsOutbox\EventRecorder;
 
 /**
@@ -28,18 +32,27 @@ final class GoogleDriveStorageTest extends KernelTestCase
 {
     public function testTheWholeLifeOfAnObject(): void
     {
-        $clientId = getenv('DRIVE_TEST_CLIENT_ID');
-        $clientSecret = getenv('DRIVE_TEST_CLIENT_SECRET');
-        $refreshToken = getenv('DRIVE_TEST_REFRESH_TOKEN');
-        if (!is_string($clientId) || $clientId === '' || !is_string($clientSecret) || !is_string($refreshToken) || $refreshToken === '') {
-            self::markTestSkipped('No Google Drive credentials (make test-drive).');
+        $accessToken = getenv('DRIVE_TEST_ACCESS_TOKEN');
+        if (!is_string($accessToken) || $accessToken === '') {
+            self::markTestSkipped('No Google Drive access token (make test-drive).');
         }
         self::bootKernel();
         $db = self::getContainer()->get(Connection::class);
         $db->beginTransaction();
-        $connection = new DriveConnection($db, base64_encode(random_bytes(32)));
-        $connection->save($refreshToken, null);
-        $drive = new DriveClient(HttpClient::create(), $connection, $clientId, $clientSecret);
+        $connection = new DriveConnection($db);
+        // the token as connections would give it, for this run only
+        $connections = new Connections(new MockHttpClient(new MockResponse((string) json_encode([
+            'kind' => 'oauth2',
+            'accessToken' => $accessToken,
+            'expiresAt' => null,
+            'scopes' => [DriveClient::SCOPE],
+        ]))), 'files.test', new class implements ClockInterface {
+            public function now(): \DateTimeImmutable
+            {
+                return new \DateTimeImmutable();
+            }
+        });
+        $drive = new DriveClient(HttpClient::create(), $connection, $connections);
         $storage = new GoogleDriveStorage($drive, $db, 'personal-hub-test-k');
         $local = (string) tempnam(sys_get_temp_dir(), 'drive');
         try {

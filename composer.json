@@ -30,7 +30,7 @@
         "symfony/yaml": "8.1.*",
         "tkotosz/cloudevents-outbox": "0.1.1",
         "tkotosz/graphql-federation": "0.1.1",
-        "tkotosz/personal-hub-sdk": "0.1.0",
+        "tkotosz/personal-hub-sdk": "0.2.0",
         "webonyx/graphql-php": "^15.39"
     },
     "require-dev": {

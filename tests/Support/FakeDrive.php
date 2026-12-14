@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
+use DateTimeImmutable;
+use Psr\Clock\ClockInterface;
+use PersonalHub\Sdk\Connections\Connections;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
@@ -22,6 +25,12 @@ final class FakeDrive
     public array $calls = [];
     /** What the token endpoint answers as the granted scope (Google may grant less than asked). */
     public string $grantedScope = 'https://www.googleapis.com/auth/drive';
+
+    /** The Google account the token belongs to (Drive's about). */
+    public string $account = 'owner@example.com';
+
+    /** A new access token each time it changes: files checks each new token's account. */
+    public string $accessToken = 'fake-access-token';
     /** @var array<string, array<string, mixed>> */
     private array $sessions = [];
     private int $next = 0;
@@ -83,7 +92,7 @@ final class FakeDrive
             return self::json(['access_token' => 'fake-access-token', 'expires_in' => 3600, 'refresh_token' => 'fake-refresh-token', 'scope' => $this->grantedScope]);
         }
         if ($path === '/drive/v3/about') {
-            return self::json(['user' => ['emailAddress' => 'owner@example.com']]);
+            return self::json(['user' => ['emailAddress' => $this->account]]);
         }
         if (str_starts_with($path, '/upload/drive/v3/files')) {
             $id = $method === 'POST' ? 'f-' . ++$this->next : substr($path, strlen('/upload/drive/v3/files/'));
@@ -192,5 +201,25 @@ final class FakeDrive
     private static function json(array $data, int $status = 200): MockResponse
     {
         return new MockResponse((string) json_encode($data), ['http_code' => $status, 'response_headers' => ['Content-Type' => 'application/json']]);
+    }
+
+    /**
+     * personal-hub's connections service as files' Drive token comes from it: the current access
+     * token with the scope granted (the SDK's client, answered here).
+     */
+    public function connections(): Connections
+    {
+        return new Connections(new MockHttpClient(fn (): MockResponse => self::json([
+            'kind' => 'oauth2',
+            'accessToken' => $this->accessToken,
+            // expiring now: the SDK keeps nothing, so a test's new token or account is seen at once
+            'expiresAt' => gmdate('Y-m-d\\TH:i:s.000\\Z'),
+            'scopes' => [$this->grantedScope],
+        ])), 'files.test', new class implements ClockInterface {
+            public function now(): DateTimeImmutable
+            {
+                return new DateTimeImmutable();
+            }
+        });
     }
 }

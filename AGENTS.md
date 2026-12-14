@@ -17,8 +17,8 @@ and the file route on the admin address. personal-hub's `contract/files.md` is t
   are rolled back, and the local-disk storage.
 - `make lint` — PHPStan.
 - `make test-drive` — the Google Drive adapter against the real Drive, with
-  `DRIVE_TEST_CLIENT_ID`, `DRIVE_TEST_CLIENT_SECRET`, `DRIVE_TEST_REFRESH_TOKEN` in the
-  environment (an OAuth client and a refresh token with full Drive access, scope `drive`). It
+  `DRIVE_TEST_ACCESS_TOKEN` in the environment (an access token with full Drive access, scope
+  `drive`; it lives an hour). It
   works in a folder `personal-hub-test-k` of its own, never anywhere else, and deletes it at the
   end.
 - `make serve` — the service on http://127.0.0.1:58100 (local-disk storage), for trying the HTTP
@@ -74,6 +74,10 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
 - Every change is an event (`files.file.*`) in the outbox, in the same transaction.
 - Configuration comes from environment variables only; secrets never go into git. Real
   personal files never go into tests or fixtures.
+- The Drive token comes from personal-hub's connections service (`public/connections.yaml`,
+  `DriveClient`; the owner connects Drive on the admin app's Connections screen): files keeps
+  no token, only the account, the last error and the last scan (`drive_connection`). A token of
+  another Google account forgets the cached folder ids (`DriveConnection::useAccount`).
 - Pin exact image and package versions.
 - Full Drive access, but **only inside the hub's root folder** (`personal-hub`): the service
   touches a Drive object only when it created it or a scan found it under the root
