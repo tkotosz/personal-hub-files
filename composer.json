@@ -21,7 +21,7 @@
         "symfony/doctrine-messenger": "8.1.*",
         "symfony/flex": "^2",
         "symfony/framework-bundle": "8.1.*",
-        "symfony/http-client": "^8.1",
+        "symfony/http-client": "^8.1.15",
         "symfony/messenger": "8.1.*",
         "symfony/monolog-bundle": "^4.1",
         "symfony/runtime": "8.1.*",
@@ -31,7 +31,7 @@
         "tkotosz/cloudevents-outbox": "0.1.1",
         "tkotosz/graphql-federation": "0.1.1",
         "tkotosz/personal-hub-sdk": "0.2.0",
-        "webonyx/graphql-php": "^15.39"
+        "webonyx/graphql-php": "^15.53"
     },
     "require-dev": {
         "phpstan/phpstan": "2.4.0",

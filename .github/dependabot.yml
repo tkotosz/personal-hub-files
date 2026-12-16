@@ -1,0 +1,21 @@
+# Dependabot: pull requests when what files uses gets new versions. CI (ci.yml) runs on
+# each: install from the updated lock, audit, every check.
+version: 2
+updates:
+  # the GitHub Actions the workflows use, monthly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+
+  # the Composer dependencies, daily: composer.lock updated, composer.json raised where a new
+  # version needs it. The minor and patch updates together in one pull request; each new major
+  # version of a dependency in one of its own, so it is noticed and decided on. Daily, so the fix
+  # for an advisory published today arrives the next morning.
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: daily
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
