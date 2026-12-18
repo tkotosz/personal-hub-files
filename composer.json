@@ -28,7 +28,7 @@
         "symfony/scheduler": "8.1.*",
         "symfony/uid": "8.1.*",
         "symfony/yaml": "8.1.*",
-        "tkotosz/cloudevents-outbox": "0.1.2",
+        "tkotosz/cloudevents-outbox": "0.2.0",
         "tkotosz/graphql-federation": "0.1.2",
         "tkotosz/personal-hub-sdk": "0.2.0",
         "webonyx/graphql-php": "^15.53.2"

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "cfb2d6976eb31dd0676644496f5bf8a7",
+    "content-hash": "6801aac18613fd0ef1c0f5232950e862",
     "packages": [
         {
             "name": "artprima/prometheus-metrics-bundle",
@@ -1274,16 +1274,16 @@
         },
         {
             "name": "open-telemetry/api",
-            "version": "1.13.0",
+            "version": "1.14.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/opentelemetry-php/api.git",
-                "reference": "2dace793114f43ce879c15cbbd34411add11272d"
+                "reference": "e42f595438fee20ab1a8db97982d399093a5bd21"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/opentelemetry-php/api/zipball/2dace793114f43ce879c15cbbd34411add11272d",
-                "reference": "2dace793114f43ce879c15cbbd34411add11272d",
+                "url": "https://api.github.com/repos/opentelemetry-php/api/zipball/e42f595438fee20ab1a8db97982d399093a5bd21",
+                "reference": "e42f595438fee20ab1a8db97982d399093a5bd21",
                 "shasum": ""
             },
             "require": {
@@ -1310,7 +1310,7 @@
                     ]
                 },
                 "branch-alias": {
-                    "dev-main": "1.13.x-dev"
+                    "dev-main": "1.14.x-dev"
                 }
             },
             "autoload": {
@@ -1347,7 +1347,7 @@
                 "issues": "https://github.com/open-telemetry/opentelemetry-php/issues",
                 "source": "https://github.com/open-telemetry/opentelemetry-php"
             },
-            "time": "2026-11-26T01:07:02+00:00"
+            "time": "2026-12-17T22:27:21+00:00"
         },
         {
             "name": "open-telemetry/context",
@@ -6039,17 +6039,161 @@
             "time": "2025-06-29T15:42:06+00:00"
         },
         {
-            "name": "tkotosz/cloudevents-outbox",
-            "version": "0.1.2",
+            "name": "thecodingmachine/safe",
+            "version": "v3.5.0",
             "source": {
                 "type": "git",
-                "url": "https://github.com/tkotosz/cloudevents-outbox.git",
-                "reference": "b4ff13ec2b0bd91e2cfc3dd082555c37497a4bd7"
+                "url": "https://github.com/thecodingmachine/safe.git",
+                "reference": "3ac56348fcbaadf7547057320e2795c41e6e0c6d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/cloudevents-outbox/zipball/b4ff13ec2b0bd91e2cfc3dd082555c37497a4bd7",
-                "reference": "b4ff13ec2b0bd91e2cfc3dd082555c37497a4bd7",
+                "url": "https://api.github.com/repos/thecodingmachine/safe/zipball/3ac56348fcbaadf7547057320e2795c41e6e0c6d",
+                "reference": "3ac56348fcbaadf7547057320e2795c41e6e0c6d",
+                "shasum": ""
+            },
+            "require": {
+                "php": "^8.1"
+            },
+            "require-dev": {
+                "php-parallel-lint/php-parallel-lint": "^1.4",
+                "phpstan/phpstan": "^2",
+                "phpunit/phpunit": "^10",
+                "squizlabs/php_codesniffer": "^3.2"
+            },
+            "type": "library",
+            "autoload": {
+                "files": [
+                    "lib/special_cases.php",
+                    "generated/apache.php",
+                    "generated/apcu.php",
+                    "generated/array.php",
+                    "generated/bzip2.php",
+                    "generated/calendar.php",
+                    "generated/classobj.php",
+                    "generated/com.php",
+                    "generated/cubrid.php",
+                    "generated/curl.php",
+                    "generated/datetime.php",
+                    "generated/dir.php",
+                    "generated/eio.php",
+                    "generated/errorfunc.php",
+                    "generated/exec.php",
+                    "generated/fileinfo.php",
+                    "generated/filesystem.php",
+                    "generated/filter.php",
+                    "generated/fpm.php",
+                    "generated/ftp.php",
+                    "generated/funchand.php",
+                    "generated/gettext.php",
+                    "generated/gmp.php",
+                    "generated/gnupg.php",
+                    "generated/hash.php",
+                    "generated/ibase.php",
+                    "generated/ibmDb2.php",
+                    "generated/iconv.php",
+                    "generated/image.php",
+                    "generated/imap.php",
+                    "generated/info.php",
+                    "generated/inotify.php",
+                    "generated/json.php",
+                    "generated/ldap.php",
+                    "generated/libxml.php",
+                    "generated/litespeed.php",
+                    "generated/lzf.php",
+                    "generated/mailparse.php",
+                    "generated/mbstring.php",
+                    "generated/misc.php",
+                    "generated/mysql.php",
+                    "generated/mysqli.php",
+                    "generated/network.php",
+                    "generated/oci8.php",
+                    "generated/opcache.php",
+                    "generated/openssl.php",
+                    "generated/outcontrol.php",
+                    "generated/pcntl.php",
+                    "generated/pcre.php",
+                    "generated/pgsql.php",
+                    "generated/posix.php",
+                    "generated/ps.php",
+                    "generated/pspell.php",
+                    "generated/readline.php",
+                    "generated/rnp.php",
+                    "generated/rpminfo.php",
+                    "generated/rrd.php",
+                    "generated/sem.php",
+                    "generated/session.php",
+                    "generated/shmop.php",
+                    "generated/sockets.php",
+                    "generated/sodium.php",
+                    "generated/solr.php",
+                    "generated/spl.php",
+                    "generated/sqlsrv.php",
+                    "generated/ssdeep.php",
+                    "generated/ssh2.php",
+                    "generated/stream.php",
+                    "generated/strings.php",
+                    "generated/swoole.php",
+                    "generated/uodbc.php",
+                    "generated/uopz.php",
+                    "generated/url.php",
+                    "generated/var.php",
+                    "generated/xdiff.php",
+                    "generated/xml.php",
+                    "generated/xmlrpc.php",
+                    "generated/yaml.php",
+                    "generated/yaz.php",
+                    "generated/zip.php",
+                    "generated/zlib.php"
+                ],
+                "classmap": [
+                    "lib/DateTime.php",
+                    "lib/DateTimeImmutable.php",
+                    "lib/Exceptions/",
+                    "generated/Exceptions/"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "PHP core functions that throw exceptions instead of returning FALSE on error",
+            "support": {
+                "issues": "https://github.com/thecodingmachine/safe/issues",
+                "source": "https://github.com/thecodingmachine/safe/tree/v3.5.0"
+            },
+            "funding": [
+                {
+                    "url": "https://github.com/OskarStark",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/shish",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/silasjoisten",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/staabm",
+                    "type": "github"
+                }
+            ],
+            "time": "2026-11-26T14:19:01+00:00"
+        },
+        {
+            "name": "tkotosz/cloudevents-outbox",
+            "version": "0.2.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/tkotosz/cloudevents-outbox.git",
+                "reference": "88e286357b9cf0e53240c3b46e1502f342f60386"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/tkotosz/cloudevents-outbox/zipball/88e286357b9cf0e53240c3b46e1502f342f60386",
+                "reference": "88e286357b9cf0e53240c3b46e1502f342f60386",
                 "shasum": ""
             },
             "require": {
@@ -6057,7 +6201,8 @@
                 "open-telemetry/api": "^1.1",
                 "open-telemetry/context": "^1.1",
                 "php": ">=8.4",
-                "psr/clock": "^1.0"
+                "psr/clock": "^1.0",
+                "thecodingmachine/safe": "^3.5"
             },
             "require-dev": {
                 "doctrine/dbal": "^4.0",
@@ -6072,11 +6217,12 @@
                 "squizlabs/php_codesniffer": "^4.0",
                 "symfony/amqp-messenger": "^7.4 || ^8.0",
                 "symfony/messenger": "^7.4 || ^8.0",
-                "thecodingmachine/phpstan-safe-rule": "^1.5",
-                "thecodingmachine/safe": "^3.5"
+                "thecodingmachine/phpstan-safe-rule": "^1.5"
             },
             "suggest": {
                 "doctrine/dbal": "For MessengerOutbox to refuse events recorded outside a database transaction",
+                "ext-amqp": "For the AMQP adapter (Tkotosz\\CloudEventsOutbox\\Amqp): publishing to and consuming from RabbitMQ",
+                "ext-pdo": "For the PDO adapter (Tkotosz\\CloudEventsOutbox\\Pdo): the outbox in the application's own database, its relay, deduplication",
                 "symfony/amqp-messenger": "For ForwardToBroker: the event type as the AMQP routing key",
                 "symfony/messenger": "For the Messenger adapter (Tkotosz\\CloudEventsOutbox\\Messenger): the outbox, the serializer and ForwardToBroker"
             },
@@ -6101,9 +6247,9 @@
             ],
             "support": {
                 "issues": "https://github.com/tkotosz/cloudevents-outbox/issues",
-                "source": "https://github.com/tkotosz/cloudevents-outbox/tree/0.1.2"
+                "source": "https://github.com/tkotosz/cloudevents-outbox/tree/0.2.0"
             },
-            "time": "2026-12-12T08:50:03+00:00"
+            "time": "2026-12-14T13:07:05+00:00"
         },
         {
             "name": "tkotosz/graphql-federation",
@@ -6299,8 +6445,7 @@
                     "type": "open_collective"
                 }
             ],
-            "time": "2026-12-17T08:01:11+00:00",
-            "published-time": "2026-12-17T08:01:17+00:00"
+            "time": "2026-12-17T08:01:11+00:00"
         }
     ],
     "packages-dev": [
@@ -8459,5 +8604,5 @@
         "php": ">=8.5"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
