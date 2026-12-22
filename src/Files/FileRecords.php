@@ -219,7 +219,9 @@ final class FileRecords
             'name' => substr($path, (int) strrpos($path, '/') + 1),
             'size' => (int) $row['size'],
             'mediaType' => (string) $row['media_type'],
+            // Empty when Drive knows only an MD5 of the file (md5).
             'sha256' => (string) $row['sha256'],
+            'md5' => (string) $row['md5'],
             'storageRef' => (string) $row['storage_ref'],
             'createdAt' => self::time($row['created_at']),
             'updatedAt' => self::time($row['updated_at']),

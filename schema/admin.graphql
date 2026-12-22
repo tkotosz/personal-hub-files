@@ -15,6 +15,7 @@ type File @key(fields: "id") {
   "In bytes."
   size: Float!
   mediaType: String!
+  "Empty for a file Google Drive knows no SHA-256 of (one a Google Takeout put there)."
   sha256: String!
   createdAt: DateTime!
   "When the content was last replaced, or the file moved."

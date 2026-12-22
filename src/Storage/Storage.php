@@ -22,7 +22,7 @@ interface Storage
 
     /**
      * Opens an object for reading, from the range's start to its end (or the whole object).
-     * `$sha256` names the content, so a cache can tell versions apart.
+     * `$sha256` names the content, so a cache can tell versions apart; empty when it is not known.
      *
      * @return resource
      */

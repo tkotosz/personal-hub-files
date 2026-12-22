@@ -11,6 +11,9 @@ use App\Files\Path;
  * a file read twice is fetched from the storage once. What is written is kept too. Least
  * recently used content goes first when the cache is over its size. Anything in it may be
  * deleted at any time.
+ *
+ * A file without a sha256 is read straight from the storage each time: its content cannot be
+ * checked, and these are the parts of a Google Takeout, up to 50 GB each, read once.
  */
 final class ReadCache implements Storage
 {
@@ -35,6 +38,9 @@ final class ReadCache implements Storage
 
     public function open(string $ref, string $sha256, ?ByteRange $range)
     {
+        if ($sha256 === '') {
+            return $this->storage->open($ref, $sha256, $range);
+        }
         $cached = $this->file($sha256);
         if (!is_file($cached) && $this->ensureDirectory()) {
             $this->fill($ref, $sha256, $cached);

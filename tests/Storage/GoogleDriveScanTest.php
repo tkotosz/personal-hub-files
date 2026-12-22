@@ -114,6 +114,26 @@ final class GoogleDriveScanTest extends KernelTestCase
         self::assertSame(['path' => 'owner-notes/trip', 'userErrors' => []], $delete['data']['deleteDirectory']);
     }
 
+    public function testAFileDriveKnowsOnlyAnMd5OfIsFoundToo(): void
+    {
+        $this->put('owner-notes/trip/a.txt', 'a');
+        $part = $this->drive->fileOfATakeout($this->folderId('owner-notes/trip'), 'takeout-1-001.zip', 'a part');
+
+        $scan = $this->files->scan();
+
+        self::assertSame(['owner-notes/trip/takeout-1-001.zip'], array_column($scan['added'], 'path'));
+        self::assertSame([6, ''], [$scan['added'][0]['size'], $scan['added'][0]['sha256']]);
+        self::assertSame(0, $scan['skipped']);
+        self::assertSame($part, $this->ref((string) $scan['added'][0]['id']));
+
+        // Its checksum goes with a copy; new content has a sha256.
+        $from = Path::parseFile('owner-notes/trip/takeout-1-001.zip') ?? throw new \LogicException();
+        $copy = $this->files->copy(Caller::owner(), $from, Path::parseFile('owner-notes/trip/copy.zip') ?? throw new \LogicException());
+        self::assertSame(['', md5('a part')], [$copy['sha256'], $copy['md5']]);
+        $this->put('owner-notes/trip/copy.zip', 'new');
+        self::assertSame([hash('sha256', 'new'), null], $this->db->fetchNumeric('SELECT sha256, md5 FROM files WHERE id = ?', [$copy['id']]));
+    }
+
     public function testAFileMovedOrRenamedByHandInsideTheHubsFolderMovesHereToo(): void
     {
         $id = $this->put('owner-notes/trip/a.txt', 'a');

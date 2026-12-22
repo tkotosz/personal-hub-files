@@ -19,7 +19,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  */
 final class FakeDrive
 {
-    /** @var array<string, array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, ownedByOthers: bool}> */
+    /** @var array<string, array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, md5?: string, ownedByOthers: bool}> */
     public array $files = [];
     /** @var list<string> "METHOD path" of every Drive API call */
     public array $calls = [];
@@ -55,6 +55,16 @@ final class FakeDrive
         $id = 'hand-' . ++$this->next;
         $google = str_starts_with($mimeType, 'application/vnd.google-apps.');
         $this->files[$id] = ['name' => $name, 'mimeType' => $mimeType, 'parents' => [$parent], 'trashed' => false, 'size' => $google ? 0 : strlen($content), 'sha256' => $google ? '' : hash('sha256', $content), 'ownedByOthers' => $ownedByOthers];
+
+        return $id;
+    }
+
+    /** A file a Google Takeout put there: Drive knows only its MD5. */
+    public function fileOfATakeout(string $parent, string $name, string $content): string
+    {
+        $id = $this->fileByHand($parent, $name, $content, 'application/x-zip');
+        $this->files[$id]['sha256'] = '';
+        $this->files[$id]['md5'] = md5($content);
 
         return $id;
     }
@@ -188,13 +198,15 @@ final class FakeDrive
     }
 
     /**
-     * @param array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, ownedByOthers: bool} $file
+     * @param array{name: string, mimeType: string, parents: list<string>, trashed: bool, size: int, sha256: string, md5?: string, ownedByOthers: bool} $file
      * @return array<string, mixed>
      */
     private static function described(string $id, array $file): array
     {
+        $checksums = array_filter(['sha256Checksum' => $file['sha256'], 'md5Checksum' => $file['md5'] ?? '']);
+
         return ['id' => $id, 'name' => $file['name'], 'mimeType' => $file['mimeType'], 'parents' => $file['parents'], 'trashed' => $file['trashed']]
-            + ($file['sha256'] === '' ? [] : ['size' => (string) $file['size'], 'sha256Checksum' => $file['sha256']]);
+            + ($checksums === [] ? [] : ['size' => (string) $file['size']] + $checksums);
     }
 
     /** @param array<string, mixed> $data */

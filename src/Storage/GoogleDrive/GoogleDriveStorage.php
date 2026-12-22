@@ -30,7 +30,7 @@ use Doctrine\DBAL\Connection;
 final class GoogleDriveStorage implements Storage, StorageTree
 {
     private const FOLDER = 'application/vnd.google-apps.folder';
-    private const FIELDS = 'id,name,mimeType,size,sha256Checksum,trashed,parents';
+    private const FIELDS = 'id,name,mimeType,size,sha256Checksum,md5Checksum,trashed,parents';
 
     public function __construct(
         private readonly DriveClient $drive,
@@ -248,6 +248,7 @@ final class GoogleDriveStorage implements Storage, StorageTree
     private static function stored(array $file, string $ref): StoredObject
     {
         $sha256 = $file['sha256Checksum'] ?? null;
+        $md5 = $file['md5Checksum'] ?? null;
         $size = $file['size'] ?? null;
 
         return new StoredObject(
@@ -256,6 +257,7 @@ final class GoogleDriveStorage implements Storage, StorageTree
             is_numeric($size) ? (int) $size : 0,
             is_string($file['mimeType'] ?? null) ? $file['mimeType'] : 'application/octet-stream',
             is_string($sha256) ? $sha256 : '',
+            is_string($md5) ? $md5 : '',
         );
     }
 
