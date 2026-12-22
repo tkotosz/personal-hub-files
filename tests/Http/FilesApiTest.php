@@ -93,6 +93,20 @@ final class FilesApiTest extends WebTestCase
         self::assertSame(['files.file.created', 'files.file.updated'], $this->events($file['id']));
     }
 
+    public function testTheEventsNameWhoDidIt(): void
+    {
+        $path = '/files/owner-notes/who.txt';
+        $id = $this->json($this->send('PUT', $path, 'owner', 'one', ['X-Hub-Client' => 'admin-app']))['id'];
+        $this->send('PUT', $path, 'owner', 'two', ['X-Hub-Client' => 'claude']);
+        $this->send('PUT', $path, 'owner', 'three');
+
+        self::assertSame(['owner', 'claude', null], $this->db->fetchFirstColumn(
+            "SELECT body::jsonb->>'actor' FROM messenger_messages WHERE queue_name = 'outbox'"
+            . " AND body::jsonb->>'subject' = ? AND body::jsonb->>'type' LIKE 'files.file.%' ORDER BY id",
+            [$id],
+        ));
+    }
+
     public function testEachChangeSendsTheFilesSearchDocument(): void
     {
         $file = $this->json($this->send('PUT', '/files/owner-notes/2026/Ősz túra.txt', 'owner', 'x'));
