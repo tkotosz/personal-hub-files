@@ -11,12 +11,31 @@ their identity tokens; the owner through GraphQL and the admin app. See personal
 make test    # PHPUnit, standalone (its own PostgreSQL)
 make lint    # PHPStan
 make serve   # the HTTP API on http://127.0.0.1:58100 (local-disk storage)
-make image   # the release image (tkotosz/personal-hub-files:<VERSION>) that personal-hub pins
-make dev     # this checkout in a running personal-hub, instead of the pinned image
 ```
 
-A platform service: personal-hub runs it from a pinned image (no deploy of its own). A release
-is a `v<VERSION>` tag (the image workflow publishes the image), then a pin bump in personal-hub.
+## The image
+
+`tkotosz/personal-hub-files:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080: the internal files API, `/graphql/admin`, `/mcp-tools/admin.graphql`, `/uploads/<token>`, `/health`, `/metrics`.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | PostgreSQL, `postgresql://user:password@host:5432/database` |
+| `MESSAGE_BROKER_DSN` | RabbitMQ, naming the events exchange: `amqp://user:password@host:5672/%2f/events` |
+| `SERVICE_TOKEN_SECRET` | What the callers' identity tokens are checked with |
+| `SERVICE_TOKEN` | Its identity towards the hub's connections service |
+| `CONNECTIONS_URL` | That service, default `http://connections:8080` |
+| `MESSAGE_BROKER_HOST` | The broker's host name |
+| `APP_SECRET` | Symfony's secret |
+| `FILES_STORAGE` | Where the bytes are: `google-drive` or `local-disk` |
+| `FILES_*` | The folders, the sizes allowed and the uploads' address: `config/services.yaml` |
+
+| Command | When |
+|---|---|
+| (the image's own) | The HTTP server |
+| `bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration` | Once before each new version starts, with `messenger:setup-transports events` and `… search` |
+| `bin/console messenger:consume outbox search scheduler_default scheduler_drive` | Always running: sends the events, answers a search reindex, runs the scheduled jobs |
+
+It writes to `/cache`, and to `/data/files` with `local-disk`.
 
 ## Uploads from Claude
 
@@ -36,6 +55,4 @@ file created, replaced, moved or restored sends its search document
 `/browse?path=<folder>&file=<id>` as the link; `src/Files/SearchDocuments.php`), a deleted file
 sends `files.searchDocument.deleted`. `search.reindex.requested` is taken from the `search`
 transport (the `files` queue): every file not deleted is sent again, at most 200 a second, then
-`files.searchReindex.completed`. personal-hub runs it once its `compose.yaml` pins a release with
-this and its worker consumes `search` too (`messenger:consume outbox search …`, and
-`messenger:setup-transports search` in `files-migrate`).
+`files.searchReindex.completed`.
