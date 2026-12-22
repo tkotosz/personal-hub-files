@@ -1,30 +1,10 @@
-# files' tasks. `make test`, `make lint` and `make serve` run on their own; `make dev` puts this
-# checkout's build into personal-hub's running platform (../personal-hub, or PLATFORM_DIR).
+# The tasks of files. They need only Docker.
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
-PLATFORM_DIR ?= ../personal-hub
 DEV := docker compose -f compose.dev.yaml
 RUN := $(DEV) run --rm --no-TTY
-IMAGE := tkotosz/personal-hub-files
-# This repository's release: personal-hub's compose.yaml pins tkotosz/personal-hub-files:<VERSION>
-# (a release: bump it, tag vVERSION, push; the image workflow publishes it).
-VERSION := 0.5.0
-PLATFORM := docker compose --project-directory $(PLATFORM_DIR) -f $(PLATFORM_DIR)/compose.yaml
-CONTAINERS := files-migrate files files-worker
 
-.PHONY: image dev dev-stop test test-drive lint serve serve-down
-
-image: ## Build the release image locally, as the image workflow publishes it ($(IMAGE):$(VERSION))
-	docker build -q --target prod -t $(IMAGE):$(VERSION) .
-
-dev: ## Run this checkout's build in personal-hub's running platform instead of the pinned image
-	docker build -q --target prod -t $(IMAGE):dev .
-	$(PLATFORM) -f $(CURDIR)/compose.platform-dev.yaml up -d --wait $(CONTAINERS)
-	$(MAKE) -C $(PLATFORM_DIR) compose-schema
-
-dev-stop: ## Back to the pinned image in personal-hub's platform
-	$(PLATFORM) up -d --wait $(CONTAINERS)
-	$(MAKE) -C $(PLATFORM_DIR) compose-schema
+.PHONY: test test-drive lint serve serve-down
 
 test: ## PHPUnit against a PostgreSQL of its own (no platform needed)
 	$(DEV) build -q files-dev

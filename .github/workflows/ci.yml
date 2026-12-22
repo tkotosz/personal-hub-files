@@ -9,6 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # a release runs them again (release.yml)
+  workflow_call:
   workflow_dispatch:
   # Daily run: an advisory published since composer.lock was written fails the audit
   schedule:

@@ -1,7 +1,0 @@
-# `make dev`: personal-hub's platform runs this checkout's build (tkotosz/personal-hub-files:dev)
-# instead of the pinned release; used together with personal-hub's compose.yaml, nothing else
-# changes. `make dev-stop` goes back to the pinned image.
-services:
-  files-migrate: { image: tkotosz/personal-hub-files:dev }
-  files: { image: tkotosz/personal-hub-files:dev }
-  files-worker: { image: tkotosz/personal-hub-files:dev }
