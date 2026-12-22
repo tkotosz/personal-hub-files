@@ -60,6 +60,7 @@ services:
             $extensionProviders:
                 - '@Tkotosz\CloudEventsOutbox\TraceContext'
                 - '@App\Events\CorrelationIdExtension'
+                - '@PersonalHub\Sdk\Actor\ActorExtension'
     Tkotosz\CloudEventsOutbox\TraceContext: ~
     Tkotosz\CloudEventsOutbox\Messenger\MessengerOutbox:
         arguments: ['@messenger.default_bus', '@doctrine.dbal.default_connection']
@@ -75,6 +76,13 @@ services:
         tags:
             - { name: kernel.event_listener, event: kernel.request, method: onRequest, priority: 1000 }
             - { name: kernel.event_listener, event: kernel.response, method: onResponse }
+            - { name: kernel.event_listener, event: kernel.terminate, method: onTerminate }
+    # Who does what is being done (contract/events.md): the request's client, or `system`.
+    PersonalHub\Sdk\Actor\Actor: ~
+    PersonalHub\Sdk\Actor\ActorExtension: ~
+    PersonalHub\Sdk\Symfony\ActorListener:
+        tags:
+            - { name: kernel.event_listener, event: kernel.request, method: onRequest, priority: 1000 }
             - { name: kernel.event_listener, event: kernel.terminate, method: onTerminate }
     PersonalHub\Sdk\Logging\LogContext:
         tags: [monolog.processor]

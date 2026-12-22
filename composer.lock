@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "84124995befa5d2b88cc5588bc543a28",
+    "content-hash": "be0ee26a00af5f5d3ee407b2e67b9362",
     "packages": [
         {
             "name": "artprima/prometheus-metrics-bundle",
@@ -6326,16 +6326,16 @@
         },
         {
             "name": "tkotosz/personal-hub-sdk",
-            "version": "0.2.0",
+            "version": "0.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/personal-hub-sdk.git",
-                "reference": "9bb2d9bcace3e184ed33893648d4ba4b1988992b"
+                "reference": "15e02fcb90ec294721f64204130df6514e6809cc"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/personal-hub-sdk/zipball/9bb2d9bcace3e184ed33893648d4ba4b1988992b",
-                "reference": "9bb2d9bcace3e184ed33893648d4ba4b1988992b",
+                "url": "https://api.github.com/repos/tkotosz/personal-hub-sdk/zipball/15e02fcb90ec294721f64204130df6514e6809cc",
+                "reference": "15e02fcb90ec294721f64204130df6514e6809cc",
                 "shasum": ""
             },
             "require": {
@@ -6357,11 +6357,13 @@
                 "symfony/http-client": "^7.4 || ^8.0",
                 "symfony/http-kernel": "^7.4 || ^8.0",
                 "symfony/polyfill-php83": "^1.30",
-                "symfony/scheduler": "^7.4 || ^8.0"
+                "symfony/scheduler": "^7.4 || ^8.0",
+                "tkotosz/cloudevents-outbox": "^0.2"
             },
             "suggest": {
-                "symfony/http-kernel": "For Symfony\\CorrelationIdListener",
-                "symfony/scheduler": "For Symfony\\PurgeSchedule (and symfony/messenger for its handler)"
+                "symfony/http-kernel": "For Symfony\\CorrelationIdListener and Symfony\\ActorListener",
+                "symfony/scheduler": "For Symfony\\PurgeSchedule (and symfony/messenger for its handler)",
+                "tkotosz/cloudevents-outbox": "For Actor\\ActorExtension"
             },
             "type": "library",
             "autoload": {
@@ -6373,7 +6375,7 @@
             "license": [
                 "MIT"
             ],
-            "description": "What personal-hub services share by convention: list paging, purging soft-deleted data, the correlation id, log fields; framework-free, with Symfony wiring",
+            "description": "What personal-hub services share by convention: list paging, purging soft-deleted data, the correlation id, who did it, log fields; framework-free, with Symfony wiring",
             "keywords": [
                 "correlation id",
                 "cursor pagination",
@@ -6384,9 +6386,10 @@
             ],
             "support": {
                 "issues": "https://github.com/tkotosz/personal-hub-sdk/issues",
-                "source": "https://github.com/tkotosz/personal-hub-sdk/tree/0.2.0"
+                "source": "https://github.com/tkotosz/personal-hub-sdk/tree/0.3.0"
             },
-            "time": "2026-12-14T16:38:13+00:00"
+            "time": "2026-12-22T13:15:56+00:00",
+            "published-time": "2026-12-22T13:16:01+00:00"
         },
         {
             "name": "webonyx/graphql-php",
@@ -8545,10 +8548,10 @@
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
+        "php": ">=8.5",
         "ext-ctype": "*",
-        "ext-iconv": "*",
-        "php": ">=8.5"
+        "ext-iconv": "*"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
