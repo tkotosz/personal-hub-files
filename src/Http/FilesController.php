@@ -187,7 +187,7 @@ final class FilesController
         $headers = [
             'Content-Type' => (string) $file['mediaType'],
             'Last-Modified' => gmdate('D, d M Y H:i:s', (int) strtotime((string) $file['updatedAt'])) . ' GMT',
-            'ETag' => '"' . $file['sha256'] . '"',
+            'ETag' => '"' . ($file['sha256'] !== '' ? $file['sha256'] : $file['md5']) . '"',
             'X-File-Id' => (string) $file['id'],
             // The path, each segment percent-encoded (UTF-8), so a header can carry any name.
             'X-File-Path' => implode('/', array_map('rawurlencode', explode('/', (string) $file['path']))),

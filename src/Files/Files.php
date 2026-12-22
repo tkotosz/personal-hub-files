@@ -55,7 +55,7 @@ final class Files
             $ref = $this->storage->put($path, $localFile, $mediaType, (string) $existing['storageRef']);
             $id = (string) $existing['id'];
             $this->db->transactional(function (Connection $db) use ($id, $ref, $size, $mediaType, $sha256, $path): void {
-                $db->executeStatement('UPDATE files SET size = ?, media_type = ?, sha256 = ?, storage_ref = ?, updated_at = now() WHERE id = ?', [$size, $mediaType, $sha256, $ref, $id]);
+                $db->executeStatement('UPDATE files SET size = ?, media_type = ?, sha256 = ?, md5 = NULL, storage_ref = ?, updated_at = now() WHERE id = ?', [$size, $mediaType, $sha256, $ref, $id]);
                 $this->events->record('files.file.updated', $id, ['id' => $id, 'path' => $path->value]);
                 $this->search->updated($id, $path->value);
             });
@@ -188,8 +188,8 @@ final class Files
         try {
             $this->db->transactional(function (Connection $db) use ($id, $ref, $file, $to): void {
                 $db->executeStatement(
-                    'INSERT INTO files (id, path, folder, size, media_type, sha256, storage_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())',
-                    [$id, $to->value, $to->folder(), $file['size'], $file['mediaType'], $file['sha256'], $ref],
+                    "INSERT INTO files (id, path, folder, size, media_type, sha256, md5, storage_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, now(), now())",
+                    [$id, $to->value, $to->folder(), $file['size'], $file['mediaType'], $file['sha256'], $file['md5'], $ref],
                 );
                 $this->events->record('files.file.created', $id, ['id' => $id, 'path' => $to->value]);
                 $this->search->updated($id, $to->value);
@@ -423,8 +423,8 @@ final class Files
         $id = Uuid::v7()->toRfc4122();
         $this->db->transactional(function (Connection $db) use ($id, $ref, $object, $path): void {
             $db->executeStatement(
-                'INSERT INTO files (id, path, folder, size, media_type, sha256, storage_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())',
-                [$id, $path->value, $path->folder(), $object->size, $object->mediaType, $object->sha256, $ref],
+                "INSERT INTO files (id, path, folder, size, media_type, sha256, md5, storage_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, now(), now())",
+                [$id, $path->value, $path->folder(), $object->size, $object->mediaType, $object->sha256, $object->md5, $ref],
             );
             $this->events->record('files.file.created', $id, ['id' => $id, 'path' => $path->value]);
             $this->search->updated($id, $path->value);

@@ -47,7 +47,7 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
 - `src/Storage/`: the storage port and its adapters: `LocalDiskStorage`, `GoogleDrive/` (plain
   HTTP calls to the Drive API, full access, scope `drive`; the database keeps path → Drive id;
   also the `StorageTree` the scan walks), `ReadCache` (Drive content on the cache volume, by
-  sha256).
+  sha256; a file without one is read from Drive each time).
 - `src/Scan/`: the hourly scan of the hub's Drive folder on the worker (scheduler `drive`).
 - `src/Http/`: the HTTP API (`FilesController`), one-use uploads (`UploadsController`), GraphQL,
   health and metrics.

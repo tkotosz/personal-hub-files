@@ -93,6 +93,18 @@ final class FilesApiTest extends WebTestCase
         self::assertSame(['files.file.created', 'files.file.updated'], $this->events($file['id']));
     }
 
+    public function testAFileWithoutASha256HasItsMd5AsETag(): void
+    {
+        $file = $this->json($this->send('PUT', '/files/owner-notes/part.zip', 'owner', 'a part'));
+        $this->db->executeStatement('UPDATE files SET sha256 = NULL, md5 = ? WHERE id = ?', [md5('a part'), $file['id']]);
+
+        $read = $this->send('GET', '/files/owner-notes/part.zip');
+
+        self::assertSame('a part', $this->body());
+        self::assertSame('"' . md5('a part') . '"', $read->headers->get('ETag'));
+        self::assertSame('', $this->json($this->send('GET', '/list/owner-notes'))['items'][0]['sha256']);
+    }
+
     public function testTheEventsNameWhoDidIt(): void
     {
         $path = '/files/owner-notes/who.txt';

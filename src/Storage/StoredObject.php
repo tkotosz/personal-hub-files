@@ -19,6 +19,8 @@ final class StoredObject
         public readonly int $size,
         public readonly string $mediaType,
         public readonly string $sha256,
+        /** Drive has no sha256 of some files (those a Google Takeout puts there), only this one. */
+        public readonly string $md5 = '',
     ) {
     }
 
@@ -30,6 +32,6 @@ final class StoredObject
     /** A file with bytes to keep (not a folder, not a Google Docs file, with a checksum). */
     public function isKeepable(): bool
     {
-        return !str_starts_with($this->mediaType, 'application/vnd.google-apps.') && $this->sha256 !== '';
+        return !str_starts_with($this->mediaType, 'application/vnd.google-apps.') && $this->sha256 . $this->md5 !== '';
     }
 }

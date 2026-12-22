@@ -40,6 +40,20 @@ final class ReadCacheTest extends TestCase
         self::assertSame(1, $inner->opened, 'fetched from the storage once');
     }
 
+    public function testAFileWithoutAChecksumIsReadFromTheStorageEachTime(): void
+    {
+        $inner = new CountingStorage(new LocalDiskStorage($this->root . '/objects'));
+        $cache = new ReadCache($inner, $this->root . '/cache', 1_000_000);
+        @mkdir($this->root);
+        file_put_contents($this->root . '/input', '0123456789');
+        $ref = $inner->put(Path::parseFile('a/b.zip') ?? throw new \LogicException(), $this->root . '/input', 'application/zip', null);
+
+        self::assertSame('0123456789', stream_get_contents($cache->open($ref, '', null)));
+        self::assertSame('3456', fread($cache->open($ref, '', new ByteRange(3, 6)), 4));
+        self::assertSame(2, $inner->opened);
+        self::assertSame([], glob($this->root . '/cache/*') ?: []);
+    }
+
     public function testOverTheLimitTheLeastRecentlyUsedGoesFirst(): void
     {
         @mkdir($this->root);
