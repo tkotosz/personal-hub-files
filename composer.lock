@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "be0ee26a00af5f5d3ee407b2e67b9362",
+    "content-hash": "9b90f377e068ac0ffdeee4932262eb64",
     "packages": [
         {
             "name": "artprima/prometheus-metrics-bundle",
@@ -1564,16 +1564,16 @@
         },
         {
             "name": "open-telemetry/opentelemetry-auto-symfony",
-            "version": "1.7.2",
+            "version": "1.7.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/opentelemetry-php/contrib-auto-symfony.git",
-                "reference": "172c67331f2e15b9de2b53df6e033d6d0e6dadc9"
+                "reference": "b5e227e9ea569fb9d918af6fd346f44442560da1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/opentelemetry-php/contrib-auto-symfony/zipball/172c67331f2e15b9de2b53df6e033d6d0e6dadc9",
-                "reference": "172c67331f2e15b9de2b53df6e033d6d0e6dadc9",
+                "url": "https://api.github.com/repos/opentelemetry-php/contrib-auto-symfony/zipball/b5e227e9ea569fb9d918af6fd346f44442560da1",
+                "reference": "b5e227e9ea569fb9d918af6fd346f44442560da1",
                 "shasum": ""
             },
             "require": {
@@ -1626,9 +1626,9 @@
                 "tracing"
             ],
             "support": {
-                "source": "https://github.com/opentelemetry-php/contrib-auto-symfony/tree/1.7.2"
+                "source": "https://github.com/opentelemetry-php/contrib-auto-symfony/tree/1.7.3"
             },
-            "time": "2026-12-10T23:34:48+00:00"
+            "time": "2026-12-19T11:01:30+00:00"
         },
         {
             "name": "open-telemetry/sdk",
@@ -6388,8 +6388,7 @@
                 "issues": "https://github.com/tkotosz/personal-hub-sdk/issues",
                 "source": "https://github.com/tkotosz/personal-hub-sdk/tree/0.3.0"
             },
-            "time": "2026-12-22T13:15:56+00:00",
-            "published-time": "2026-12-22T13:16:01+00:00"
+            "time": "2026-12-22T13:15:56+00:00"
         },
         {
             "name": "webonyx/graphql-php",
@@ -8553,5 +8552,5 @@
         "ext-iconv": "*"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
