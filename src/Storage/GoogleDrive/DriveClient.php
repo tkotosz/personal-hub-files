@@ -7,7 +7,6 @@ namespace App\Storage\GoogleDrive;
 use PersonalHub\Sdk\Connections\Connections;
 use PersonalHub\Sdk\Connections\ConnectionsUnavailable;
 use PersonalHub\Sdk\Connections\NoCredential;
-use Symfony\Component\HttpClient\Response\StreamWrapper;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
@@ -138,7 +137,7 @@ final class DriveClient
             throw new \RuntimeException(sprintf('Google Drive: reading %s answered %d.', $fileId, $status));
         }
 
-        return StreamWrapper::createResource($response, $this->http);
+        return ResponseStream::of($this->http, $response);
     }
 
     /**
