@@ -67,12 +67,13 @@ final readonly class SearchRequests
                 . 'FROM files WHERE deleted_at IS NULL AND id > CAST(? AS uuid) ORDER BY id LIMIT ' . self::PAGE,
                 [$after],
             );
-            $this->db->transactional(function () use ($rows): void {
-                foreach ($rows as $row) {
+            $found = array_filter($rows, fn (array $row): bool => $this->search->has((string) $row['path']));
+            $this->db->transactional(function () use ($found): void {
+                foreach ($found as $row) {
                     $this->search->updated((string) $row['id'], (string) $row['path'], new DateTimeImmutable((string) $row['at']));
                 }
             });
-            $count += count($rows);
+            $count += count($found);
             $after = $rows === [] ? $after : (string) $rows[array_key_last($rows)]['id'];
             $wait = count($rows) / self::PER_SECOND - (microtime(true) - $started);
             if ($wait > 0) {

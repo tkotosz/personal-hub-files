@@ -141,6 +141,30 @@ final class FilesApiTest extends WebTestCase
         self::assertSame(['type' => 'file', 'id' => $file['id']], $this->lastSearchDocument($file['id']));
     }
 
+    public function testAFileRenamedToANameLeftOutOfSearchIsNoLongerFound(): void
+    {
+        $file = $this->json($this->send('PUT', '/files/owner-notes/Őszi kör.txt', 'owner', 'x'));
+        self::assertSame('Őszi kör.txt', $this->lastSearchDocument($file['id'])['title']);
+
+        $this->send('POST', '/move', 'owner', (string) json_encode(['from' => 'owner-notes/Őszi kör.txt', 'to' => 'owner-notes/Őszi kör.GPX']));
+
+        self::assertSame(
+            ['files.file.created', 'files.searchDocument.updated', 'files.file.moved', 'files.searchDocument.deleted'],
+            $this->allEvents($file['id']),
+        );
+        self::assertSame(['type' => 'file', 'id' => $file['id']], $this->lastSearchDocument($file['id']));
+    }
+
+    /** The names FILES_SEARCH_LEAVE_OUT leaves out here (phpunit.dist.xml): `*.gpx, *.fit.gz,export-*`. */
+    public function testOnlyTheNamesLeftOutAreNotSentToSearch(): void
+    {
+        foreach (['ride.gpx' => false, 'ride.fit.gz' => false, 'Export-2026.csv' => false, 'my export-2026.csv' => true, 'gpx' => true, 'ride.gz' => true] as $name => $found) {
+            $file = $this->json($this->send('PUT', "/files/owner-notes/export-2026/$name", 'owner', 'x'));
+
+            self::assertSame($found, array_key_exists('title', $this->lastSearchDocument($file['id'])), $name);
+        }
+    }
+
     public function testRangesAndHead(): void
     {
         $this->send('PUT', '/files/owner-notes/digits.txt', 'owner', '0123456789');
