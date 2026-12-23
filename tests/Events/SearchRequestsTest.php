@@ -13,7 +13,7 @@ use Tkotosz\CloudEventsOutbox\Messenger\CloudEventMessage;
 /**
  * The search service's reindex request with the real database (in a transaction rolled back):
  * every file not deleted sends its search document again, then the answer with how many; a
- * request for other services is not ours.
+ * request for other services is not ours. A file left out of search is neither sent nor counted.
  */
 final class SearchRequestsTest extends KernelTestCase
 {
@@ -29,6 +29,7 @@ final class SearchRequestsTest extends KernelTestCase
         foreach ([
             ['01a27107-0000-7000-8000-000000000001', 'owner-notes/a.txt', null],
             ['01a27107-0000-7000-8000-000000000002', 'owner-notes/2026/b.txt', null],
+            ['01a27107-0000-7000-8000-000000000004', 'owner-notes/2026/Ride.GPX', null],
             ['01a27107-0000-7000-8000-000000000003', 'owner-notes/gone.txt', '2026-12-13 10:00:00+00'],
         ] as [$id, $path, $deleted]) {
             $this->db->executeStatement(

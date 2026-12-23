@@ -20,6 +20,7 @@
         <!-- Small, so the upload size limit is tested with small bodies. -->
         <server name="FILES_UPLOAD_MAX_SIZE" value="1024" />
         <!-- Upload URLs are built from it; empty would turn uploads off. -->
+        <server name="FILES_SEARCH_LEAVE_OUT" value="*.gpx, *.fit.gz,export-*" />
         <server name="FILES_UPLOAD_URL" value="https://api.localhost/uploads" />
     </php>
 

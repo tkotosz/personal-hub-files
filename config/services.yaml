@@ -17,6 +17,7 @@ services:
             int $maxFileSize: '%env(int:default:default_max_size:FILES_MAX_SIZE)%'
             int $uploadMaxSize: '%env(int:default:default_upload_max_size:FILES_UPLOAD_MAX_SIZE)%'
             string $uploadUrl: '%env(default:empty_string:FILES_UPLOAD_URL)%'
+            string $searchLeaveOut: '%env(default:empty_string:FILES_SEARCH_LEAVE_OUT)%'
             string $driveRoot: '%env(default:default_drive_root:FILES_DRIVE_ROOT)%'
 
     # The Drive token from personal-hub's connections service (public/connections.yaml), asked

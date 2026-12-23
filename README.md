@@ -55,4 +55,6 @@ file created, replaced, moved or restored sends its search document
 `/browse?path=<folder>&file=<id>` as the link; `src/Files/SearchDocuments.php`), a deleted file
 sends `files.searchDocument.deleted`. `search.reindex.requested` is taken from the `search`
 transport (the `files` queue): every file not deleted is sent again, at most 200 a second, then
-`files.searchReindex.completed`.
+`files.searchReindex.completed`. `FILES_SEARCH_LEAVE_OUT` names the files search is not told about,
+by their names (patterns, comma separated: `*.gpx,export-*`; default none): recordings whose activity
+is what a search should find.
