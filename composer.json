@@ -14,7 +14,7 @@
         "nyholm/psr7": "^1.8",
         "open-telemetry/exporter-otlp": "1.8.0",
         "open-telemetry/opentelemetry-auto-symfony": "1.7.3",
-        "open-telemetry/sdk": "1.20.0",
+        "open-telemetry/sdk": "1.21.0",
         "symfony/amqp-messenger": "8.1.*",
         "symfony/cache": "8.1.*",
         "symfony/console": "8.1.*",
