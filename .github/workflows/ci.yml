@@ -56,11 +56,20 @@ jobs:
           cache-from: type=gha,scope=dev
           cache-to: type=gha,scope=dev,mode=max
 
+      # what Composer downloads, kept between runs: GitHub refuses downloads when there are too many
+      - name: Keep Composer's downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ hashFiles('composer.lock') }}
+          restore-keys: composer-
+
       - name: Install, migrate, test, analyse
         # GitHub refuses a download now and then (HTTP 429), so a failed install is tried again;
         # what was already downloaded is kept
         run: |
           docker run --rm --network host -v "$PWD:/app" \
+            -v "$HOME/.cache/composer:/composer-cache" -e COMPOSER_CACHE_DIR=/composer-cache \
             -e APP_ENV=test \
             -e APP_SECRET=ci \
             -e DATABASE_URL=postgresql://files:files@127.0.0.1:5432/files \
