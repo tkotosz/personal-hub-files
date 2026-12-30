@@ -23,7 +23,12 @@ final class NoStorageTree implements StorageTree
     {
     }
 
-    public function forgetFoldersExcept(array $seen): void
+    public function folders(): array
+    {
+        return [];
+    }
+
+    public function forgetFolders(array $gone): void
     {
     }
 

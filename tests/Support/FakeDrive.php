@@ -31,6 +31,8 @@ final class FakeDrive
 
     /** A new access token each time it changes: files checks each new token's account. */
     public string $accessToken = 'fake-access-token';
+    /** @var array<string, \Closure(): void> called once after the children of a folder were listed, by its id: what happens while a scan runs */
+    public array $afterListing = [];
     /** @var array<string, array<string, mixed>> */
     private array $sessions = [];
     private int $next = 0;
@@ -124,7 +126,16 @@ final class FakeDrive
             return self::json(['id' => $id], 200);
         }
         if ($method === 'GET' && $path === '/drive/v3/files') {
-            return self::json(['files' => $this->search((string) ($query['q'] ?? ''))]);
+            $q = (string) ($query['q'] ?? '');
+            $files = $this->search($q);
+            foreach ($this->afterListing as $folder => $happens) {
+                if (str_starts_with($q, "'$folder' in parents")) {
+                    unset($this->afterListing[$folder]);
+                    $happens();
+                }
+            }
+
+            return self::json(['files' => $files]);
         }
         $id = rawurldecode(substr($path, strlen('/drive/v3/files/')));
         if ($method === 'POST' && $path === '/drive/v3/files') {
