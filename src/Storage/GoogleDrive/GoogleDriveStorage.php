@@ -200,11 +200,16 @@ final class GoogleDriveStorage implements Storage, StorageTree
         $this->db->executeStatement('DELETE FROM drive_folders WHERE drive_id = ? AND path <> ?', [$folderRef, $directory->value]);
     }
 
-    public function forgetFoldersExcept(array $seen): void
+    public function folders(): array
+    {
+        return array_values(array_filter($this->db->fetchFirstColumn("SELECT drive_id FROM drive_folders WHERE path <> ''"), 'is_string'));
+    }
+
+    public function forgetFolders(array $gone): void
     {
         $this->db->executeStatement(
-            "DELETE FROM drive_folders WHERE path <> '' AND NOT (drive_id = ANY(?::text[]))",
-            ['{' . implode(',', array_map(static fn (string $id): string => '"' . addcslashes($id, '"\\') . '"', $seen)) . '}'],
+            "DELETE FROM drive_folders WHERE path <> '' AND drive_id = ANY(?::text[])",
+            ['{' . implode(',', array_map(static fn (string $id): string => '"' . addcslashes($id, '"\\') . '"', $gone)) . '}'],
         );
     }
 

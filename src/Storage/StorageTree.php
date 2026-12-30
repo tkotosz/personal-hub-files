@@ -27,12 +27,15 @@ interface StorageTree
     /** Remembers a folder found in the hub's tree as the hub's directory `$directory`. */
     public function rememberFolder(Path $directory, string $folderRef): void;
 
+    /** @return list<string> the hub's folders as remembered, without the root */
+    public function folders(): array;
+
     /**
-     * Forgets the hub's folders that a scan did not find any more (deleted or moved out by hand).
+     * Forgets folders of the hub that a scan did not find any more (deleted or moved out by hand).
      *
-     * @param list<string> $seen the folders the scan found
+     * @param list<string> $gone
      */
-    public function forgetFoldersExcept(array $seen): void;
+    public function forgetFolders(array $gone): void;
 
     /**
      * Where one of the hub's objects is now, when a scan did not find it in the hub's tree.

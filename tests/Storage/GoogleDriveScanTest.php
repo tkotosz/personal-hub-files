@@ -71,6 +71,11 @@ final class GoogleDriveScanTest extends KernelTestCase
         return (string) $file['file']['id'];
     }
 
+    private static function path(string $path): Path
+    {
+        return Path::parseFile($path) ?? throw new \LogicException($path);
+    }
+
     private function folderId(string $path): string
     {
         return (string) $this->db->fetchOne('SELECT drive_id FROM drive_folders WHERE path = ?', [$path]);
@@ -145,6 +150,32 @@ final class GoogleDriveScanTest extends KernelTestCase
         self::assertSame(1, $scan['moved']);
         self::assertSame('owner-notes/home/renamed.txt', $this->db->fetchOne('SELECT path FROM files WHERE id = ?', [$id]));
         self::assertSame('owner-notes/home/b.txt', $this->db->fetchOne('SELECT path FROM files WHERE id = ?', [$other]));
+    }
+
+    public function testWhatTheHubDoesWhileAScanRunsStaysAsItIs(): void
+    {
+        $moved = $this->put('owner-notes/trip/moved.txt', 'moved');
+        $deleted = $this->put('owner-notes/trip/deleted.txt', 'deleted');
+        $stored = '';
+        $this->drive->afterListing[$this->folderId('owner-notes/trip')] = function () use (&$stored): void {
+            $stored = $this->put('owner-notes/new/stored.txt', 'stored');
+            $this->files->move(Caller::owner(), self::path('owner-notes/trip/moved.txt'), self::path('owner-notes/new/moved.txt'));
+            $this->files->deleteByPath(Caller::owner(), self::path('owner-notes/trip/deleted.txt'));
+        };
+
+        $scan = $this->files->scan();
+
+        self::assertNotSame('', $stored);
+        self::assertSame([[], 0, 0, 0, 0], [$scan['added'], $scan['moved'], $scan['removed'], $scan['restored'], $scan['skipped']]);
+        self::assertSame([$moved => 'owner-notes/new/moved.txt', $stored => 'owner-notes/new/stored.txt'], $this->db->fetchAllKeyValue('SELECT id, path FROM files WHERE deleted_at IS NULL AND id IN (?, ?, ?) ORDER BY path', [$moved, $deleted, $stored]));
+        // the new folder is still known: the next file goes into it, not into a second one of its name
+        $folder = $this->folderId('owner-notes/new');
+        $this->put('owner-notes/new/next.txt', 'next');
+        self::assertSame([$folder], $this->drive->files[$this->ref($stored)]['parents']);
+        self::assertSame($folder, $this->folderId('owner-notes/new'));
+
+        $next = $this->files->scan();
+        self::assertSame([[], 0, 0, 0, 0], [$next['added'], $next['moved'], $next['removed'], $next['restored'], $next['skipped']]);
     }
 
     public function testAFileTrashedByHandIsDeletedAndCanBeRestored(): void

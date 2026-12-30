@@ -271,6 +271,8 @@ final class Files
      * - a file deleted in the hub that is back in the folder (taken out of Drive's trash by
      *   hand): restored, when its path is free;
      * - Drive folders the hub does not know: its directories; folders gone: forgotten.
+     * What the hub itself stores, moves or deletes while the scan reads the folders is left as it
+     * is: what the scan saw of it may be from before or after.
      * Skipped: Google Docs files (no bytes), files directly in the root folder (no folder), names
      * that are not valid paths, a path another file holds.
      *
@@ -283,6 +285,11 @@ final class Files
         if ($root === null) {
             return $result;
         }
+        // as it is before the folders are read, which takes a while
+        /** @var array<string, string> $known the paths of the files, by their object in the storage */
+        $known = $this->db->fetchAllKeyValue('SELECT storage_ref, path FROM files WHERE deleted_at IS NULL');
+        $knownFolders = $this->tree->folders();
+        $knownDirectories = array_filter($this->db->fetchFirstColumn('SELECT path FROM directories'), 'is_string');
         /** @var array<string, array{Path, StoredObject}> $seen */
         $seen = [];
         $folders = [$root];
@@ -290,21 +297,27 @@ final class Files
         $paths = [];
         $this->walk($root, null, $seen, $paths, $folders, $directories, $result['skipped']);
         unset($paths);
-        $this->tree->forgetFoldersExcept($folders);
+        $this->tree->forgetFolders(array_values(array_diff($knownFolders, $folders)));
         // Folders deleted (or moved out) in Drive by hand: their directories go too, unless a
         // file is still recorded below them (the files are handled next, one by one).
         $this->db->executeStatement(
             <<<'SQL'
                 DELETE FROM directories d
-                WHERE NOT (d.path = ANY(?::text[]))
+                WHERE d.path = ANY(?::text[])
                   AND NOT EXISTS (SELECT 1 FROM files f WHERE f.deleted_at IS NULL AND starts_with(f.path, d.path || '/'))
                 SQL,
-            ['{' . implode(',', array_map(static fn (string $p): string => '"' . addcslashes($p, '"\\') . '"', $directories)) . '}'],
+            ['{' . implode(',', array_map(static fn (string $p): string => '"' . addcslashes($p, '"\\') . '"', array_diff($knownDirectories, $directories))) . '}'],
         );
 
         foreach ($this->db->iterateAssociative('SELECT * FROM files WHERE deleted_at IS NULL') as $row) {
             $file = FileRecords::file($row);
             $ref = (string) $file['storageRef'];
+            $before = $known[$ref] ?? null;
+            unset($known[$ref]);
+            if ($before !== $file['path']) {
+                unset($seen[$ref]); // stored or moved by the hub since the scan started
+                continue;
+            }
             if (isset($seen[$ref])) {
                 $path = $seen[$ref][0];
                 unset($seen[$ref]);
@@ -323,7 +336,8 @@ final class Files
             $result['removed']++;
         }
 
-        foreach ($seen as $ref => [$path, $object]) {
+        // What is left of the known files was deleted by the hub since the scan started.
+        foreach (array_diff_key($seen, $known) as $ref => [$path, $object]) {
             if ($this->records->findByPath($path) !== null || $this->records->directoryExists($path)) {
                 $result['skipped']++;
                 continue;
