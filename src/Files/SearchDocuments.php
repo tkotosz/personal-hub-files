@@ -13,25 +13,31 @@ use Tkotosz\CloudEventsOutbox\EventRecorder;
  * file created, replaced, moved or restored sends its search document
  * (`files.searchDocument.updated`: the file name as the title, its folders as the text, the time
  * of the change as the date, the admin app's files screen opening it as the link); a file deleted
- * sends `files.searchDocument.deleted`. A file whose name is one FILES_SEARCH_LEAVE_OUT leaves out
- * (a recording the activity already stands for) is not findable: it sends `deleted` instead, as it
- * may have been renamed to that. Recorded with the change's own event, in its transaction.
+ * sends `files.searchDocument.deleted`. A file FILES_SEARCH_LEAVE_OUT leaves out by its name (a
+ * recording the activity already stands for) or by its folder (thousands of photos) is not
+ * findable: it sends `deleted` instead, as it may have been renamed or moved to that. Recorded with the change's own event, in its transaction.
  */
 final readonly class SearchDocuments
 {
     public const string TYPE = 'file';
 
-    /** @param string $searchLeaveOut file name patterns, comma separated (`*.gpx,export-*`); any case */
+    /**
+     * @param string $searchLeaveOut patterns, comma separated, any case: of a file's name
+     *                               (`*.gpx,export-*`), or with a slash of its whole path (`photos/originals/*`)
+     */
     public function __construct(private EventRecorder $events, private string $searchLeaveOut)
     {
     }
 
-    /** Whether search is told about a file with this path, by its name. */
+    /** Whether search is told about a file with this path. */
     public function has(string $path): bool
     {
-        $name = mb_strtolower(self::name($path));
+        $path = mb_strtolower($path);
+        $name = self::name($path);
         foreach (explode(',', $this->searchLeaveOut) as $pattern) {
-            if (fnmatch(mb_strtolower(trim($pattern)), $name)) {
+            $pattern = mb_strtolower(trim($pattern));
+            // `*` stands for slashes too: a folder's pattern takes in every folder below it
+            if (fnmatch($pattern, str_contains($pattern, '/') ? $path : $name)) {
                 return false;
             }
         }

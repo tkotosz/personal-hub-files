@@ -155,7 +155,7 @@ final class FilesApiTest extends WebTestCase
         self::assertSame(['type' => 'file', 'id' => $file['id']], $this->lastSearchDocument($file['id']));
     }
 
-    /** The names FILES_SEARCH_LEAVE_OUT leaves out here (phpunit.dist.xml): `*.gpx, *.fit.gz,export-*`. */
+    /** The names FILES_SEARCH_LEAVE_OUT leaves out here (phpunit.dist.xml): `*.gpx, *.fit.gz,export-*`, beside a folder. */
     public function testOnlyTheNamesLeftOutAreNotSentToSearch(): void
     {
         foreach (['ride.gpx' => false, 'ride.fit.gz' => false, 'Export-2026.csv' => false, 'my export-2026.csv' => true, 'gpx' => true, 'ride.gz' => true] as $name => $found) {
@@ -163,6 +163,25 @@ final class FilesApiTest extends WebTestCase
 
             self::assertSame($found, array_key_exists('title', $this->lastSearchDocument($file['id'])), $name);
         }
+    }
+
+    /** The folder FILES_SEARCH_LEAVE_OUT leaves out here (phpunit.dist.xml): `owner-notes/Originals/*`. */
+    public function testAFolderLeftOutIsNotSentToSearchWithAllBelowIt(): void
+    {
+        foreach (['originals/lake.jpg' => false, 'originals/2026/07/lake.jpg' => false, 'originals.txt' => true, 'trip/originals/lake.jpg' => true] as $path => $found) {
+            $file = $this->json($this->send('PUT', "/files/owner-notes/$path", 'owner', 'x'));
+
+            self::assertSame($found, array_key_exists('title', $this->lastSearchDocument($file['id'])), $path);
+        }
+    }
+
+    public function testAFileMovedOutOfAFolderLeftOutIsFoundAgain(): void
+    {
+        $file = $this->json($this->send('PUT', '/files/owner-notes/originals/lake.jpg', 'owner', 'x'));
+
+        $this->send('POST', '/move', 'owner', (string) json_encode(['from' => 'owner-notes/originals/lake.jpg', 'to' => 'owner-notes/lake.jpg']));
+
+        self::assertSame('lake.jpg', $this->lastSearchDocument($file['id'])['title']);
     }
 
     public function testRangesAndHead(): void
