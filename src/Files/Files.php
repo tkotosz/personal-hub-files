@@ -287,7 +287,9 @@ final class Files
         $seen = [];
         $folders = [$root];
         $directories = [];
-        $this->walk($root, null, $seen, $folders, $directories, $result['skipped']);
+        $paths = [];
+        $this->walk($root, null, $seen, $paths, $folders, $directories, $result['skipped']);
+        unset($paths);
         $this->tree->forgetFoldersExcept($folders);
         // Folders deleted (or moved out) in Drive by hand: their directories go too, unless a
         // file is still recorded below them (the files are handled next, one by one).
@@ -300,7 +302,7 @@ final class Files
             ['{' . implode(',', array_map(static fn (string $p): string => '"' . addcslashes($p, '"\\') . '"', $directories)) . '}'],
         );
 
-        foreach ($this->db->fetchAllAssociative('SELECT * FROM files WHERE deleted_at IS NULL') as $row) {
+        foreach ($this->db->iterateAssociative('SELECT * FROM files WHERE deleted_at IS NULL') as $row) {
             $file = FileRecords::file($row);
             $ref = (string) $file['storageRef'];
             if (isset($seen[$ref])) {
@@ -344,10 +346,11 @@ final class Files
 
     /**
      * @param array<string, array{Path, StoredObject}> $seen
+     * @param array<string, true> $paths the paths of what was seen: Drive allows a name twice in a folder
      * @param list<string> $folders
      * @param list<string> $directories the paths of the folders found
      */
-    private function walk(string $folderRef, ?Path $directory, array &$seen, array &$folders, array &$directories, int &$skipped): void
+    private function walk(string $folderRef, ?Path $directory, array &$seen, array &$paths, array &$folders, array &$directories, int &$skipped): void
     {
         foreach ($this->tree->children($folderRef) as $child) {
             $name = trim(str_replace(['/', '\\'], '-', $child->name));
@@ -363,15 +366,16 @@ final class Files
                 foreach ([...$path->ancestors(), $path] as $known) {
                     $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$known->value]);
                 }
-                $this->walk($child->ref, $path, $seen, $folders, $directories, $skipped);
+                $this->walk($child->ref, $path, $seen, $paths, $folders, $directories, $skipped);
                 continue;
             }
             $path = $directory === null ? null : Path::parseFile($directory->value . '/' . $name);
-            if ($path === null || !$child->isKeepable() || in_array($path->value, array_map(static fn (array $s): string => $s[0]->value, $seen), true)) {
+            if ($path === null || !$child->isKeepable() || isset($paths[$path->value])) {
                 $skipped++;
                 continue;
             }
             $seen[$child->ref] = [$path, $child];
+            $paths[$path->value] = true;
         }
     }
 
