@@ -66,10 +66,12 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
   used up before the body is read, and the file is the owner's, in `inbox/`, never replacing one.
 - Bytes never go through GraphQL; uploads and downloads stream (nothing holds a whole file in
   memory).
-- A range never waits for a whole file: one that is not in the read cache comes from Drive alone, and the
+- A range never waits for a whole file (except a range that is all of a file of up to 16 MB): one that is not in the read cache comes from Drive alone, and the
   file is fetched after the answer (`src/Http/FetchAfterAnswer.php`, the last `kernel.terminate` listener).
   It needs `fastcgi_finish_request` (FrankenPHP has it, the command line does not) and
   `ignore_user_abort(true)`: without it PHP ends the script when the caller closes the connection.
+- Another process may remove a cached file at any moment: never `touch()` one (it would make an empty
+  file under a sha256 name); `ReadCache::openCached` marks it as used through the open handle.
 - The storage is written first, then the record and its event in one transaction.
 - Every change is an event (`files.file.*`) in the outbox, in the same transaction.
 - Configuration comes from environment variables only; secrets never go into git. Real

@@ -46,6 +46,10 @@ With `google-drive`, content read or written is kept in `/cache/read`, named by 
   thread of the server fetches the whole file, so the following ranges come from the disk. One such
   fetch runs at a time, and a file over a tenth of the cache is left out, so this never takes more than
   one thread, nor for long. A range that comes meanwhile is answered from Drive too.
+- **A range that is all of the file** (`bytes=0-`, what a browser's player asks for first) is fetched into the
+  cache and then sent when the file has at most 16 MB, so it comes from Drive once. If another is fetching it,
+  it is answered from Drive. A larger file is answered at once like any range, so a video starts without
+  waiting for all of it; the price is that it comes from Drive a second time, for the cache, after that answer.
 - **The whole file** is fetched first, then sent. Whoever asks for it meanwhile waits up to 30 seconds
   for that copy, then reads from Drive.
 

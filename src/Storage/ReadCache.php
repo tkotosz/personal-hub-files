@@ -14,7 +14,8 @@ use App\Files\Path;
  *
  * A range of a file that is not here comes straight from the storage, so its reader waits for no
  * more than that. The file itself is brought here by `fetchWanted()`, after the answer was sent. A
- * read of the whole file brings it here first. One lock per sha256 keeps two from fetching the same file.
+ * read of the whole file brings it here first, and so does a range that is all of a small file. One
+ * lock per sha256 keeps two from fetching the same file.
  *
  * A file without a sha256 is read straight from the storage each time: its content cannot be
  * checked, and these are the parts of a Google Takeout, up to 50 GB each, read once.
@@ -23,6 +24,13 @@ final class ReadCache implements Storage
 {
     /** A file larger than this part of the cache (1 GB of the usual 10) is not fetched because of a range. */
     private const int LARGE = 10;
+
+    /**
+     * A range that is all of a file up to this size is fetched once and then answered: as a range it would
+     * come from the storage twice. All of a larger one (a player asks for `bytes=0-` first) is not:
+     * a video would start only when all of it is here.
+     */
+    private const int SMALL = 16 << 20;
 
     /** The lock of the one fetch that may run after an answer. */
     private const string AFTER_ANSWER = 'after-answer';
@@ -65,12 +73,13 @@ final class ReadCache implements Storage
         if ($cached !== null) {
             return $cached;
         }
-        if ($range === null) {
-            $this->fetchOrWait($ref, $sha256);
+        $fetchedForARange = ($range->fileSize ?? 0) <= intdiv($this->maxBytes, self::LARGE);
+        if ($range === null || ($fetchedForARange && $range->isWholeFile() && $range->length() <= self::SMALL)) {
+            $this->fetchOrWait($ref, $sha256, $range === null ? $this->waitSeconds : 0.0);
 
-            return $this->openCached($sha256, null) ?? $this->storage->open($ref, $sha256, null);
+            return $this->openCached($sha256, $range) ?? $this->storage->open($ref, $sha256, $range);
         }
-        if (($range->fileSize ?? 0) <= intdiv($this->maxBytes, self::LARGE)) {
+        if ($fetchedForARange) {
             $this->wanted = [$ref, $sha256];
         }
 
@@ -144,12 +153,16 @@ final class ReadCache implements Storage
     /** @return resource|null null when it is not here */
     private function openCached(string $sha256, ?ByteRange $range)
     {
-        $file = $this->file($sha256);
-        $stream = is_file($file) ? @fopen($file, 'rb') : false;
+        $stream = $this->isHere($sha256) ? @fopen($this->file($sha256), 'r+b') : false;
         if ($stream === false) {
             return null;
         }
-        @touch($file);
+        // Marks it as just used: cutting it to the size it has changes only its time. touch() goes by
+        // the name, and would make an empty file of it when another has just removed it.
+        $stat = fstat($stream);
+        if ($stat !== false) {
+            ftruncate($stream, $stat['size']);
+        }
         if ($range !== null) {
             fseek($stream, $range->start);
         }
@@ -157,10 +170,19 @@ final class ReadCache implements Storage
         return $stream;
     }
 
-    /** When another fetches it for longer than the limit, it is not here afterwards. */
-    private function fetchOrWait(string $ref, string $sha256): void
+    /** An empty file is not the content (earlier versions could leave one), unless the content is empty. */
+    private function isHere(string $sha256): bool
     {
-        $lock = $this->lock($sha256, $this->waitSeconds);
+        $file = $this->file($sha256);
+        clearstatcache(true, $file);
+
+        return is_file($file) && (@filesize($file) > 0 || $sha256 === hash('sha256', ''));
+    }
+
+    /** When another fetches it for longer than the limit, it is not here afterwards. */
+    private function fetchOrWait(string $ref, string $sha256, float $waitSeconds): void
+    {
+        $lock = $this->lock($sha256, $waitSeconds);
         if ($lock !== null) {
             $this->fetch($ref, $sha256, $lock);
         }
@@ -174,7 +196,7 @@ final class ReadCache implements Storage
         $source = $target = false;
         try {
             // Another may have brought it here while the lock was waited for.
-            if (is_file($file)) {
+            if ($this->isHere($sha256)) {
                 return;
             }
             $target = @fopen($part, 'wb');

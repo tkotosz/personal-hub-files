@@ -10,6 +10,7 @@ use App\Storage\FileLock;
 use App\Storage\LocalDiskStorage;
 use App\Storage\ReadCache;
 use App\Tests\Support\CountingStorage;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 final class ReadCacheTest extends TestCase
@@ -242,6 +243,98 @@ final class ReadCacheTest extends TestCase
         $cache->fetchWanted();
         self::assertSame(['all', '3-6'], $this->inner->opened);
         self::assertSame([], $this->kept());
+    }
+
+    /** The player of a browser asks for `bytes=0-` first. */
+    public function testARangeOfAWholeSmallFileIsFetchedOnce(): void
+    {
+        $cache = $this->cache();
+        $ref = $this->stored();
+
+        self::assertSame(self::CONTENT, stream_get_contents($cache->open($ref, self::sha(), new ByteRange(0, 9, 10))));
+        $cache->fetchWanted();
+        self::assertSame(['all'], $this->inner->opened);
+        self::assertSame([self::sha()], $this->kept());
+    }
+
+    public function testARangeOfAWholeSmallFileDoesNotWaitForTheOneWhoFetchesIt(): void
+    {
+        $ref = $this->stored();
+        $other = $this->locked(self::sha());
+        $start = microtime(true);
+
+        self::assertSame(self::CONTENT, stream_get_contents($this->cache()->open($ref, self::sha(), new ByteRange(0, 9, 10))));
+        self::assertLessThan(2.0, microtime(true) - $start);
+        self::assertSame(['0-9'], $this->inner->opened);
+        $other->release();
+    }
+
+    public function testARangeOfAWholeLargeFileIsReadFromTheStorageAtOnce(): void
+    {
+        $cache = $this->cache(1_000_000_000);
+        $ref = $this->stored();
+        $size = (16 << 20) + 1;
+
+        $cache->open($ref, self::sha(), new ByteRange(0, $size - 1, $size));
+        self::assertSame(['0-' . ($size - 1)], $this->inner->opened);
+        $cache->fetchWanted();
+        self::assertSame([self::sha()], $this->kept());
+    }
+
+    public function testAnEmptyFileInTheCacheIsNotTheContent(): void
+    {
+        $ref = $this->stored();
+        mkdir($this->root . '/cache');
+        $cached = $this->root . '/cache/' . self::sha();
+
+        touch($cached);
+        $cache = $this->cache();
+        self::assertSame('2345', fread($cache->open($ref, self::sha(), new ByteRange(2, 5)), 4));
+        $cache->fetchWanted();
+        self::assertSame(self::CONTENT, file_get_contents($cached));
+
+        file_put_contents($cached, '');
+        self::assertSame(self::CONTENT, stream_get_contents($cache->open($ref, self::sha(), null)));
+        self::assertSame(self::CONTENT, file_get_contents($cached));
+    }
+
+    public function testAFileThatIsEmptyIsCachedToo(): void
+    {
+        $cache = $this->cache();
+        $ref = $this->stored('');
+
+        self::assertSame('', stream_get_contents($cache->open($ref, self::sha(''), null)));
+        self::assertSame('', stream_get_contents($cache->open($ref, self::sha(''), null)));
+        self::assertSame(['all'], $this->inner->opened);
+    }
+
+    /** Another process may make room in the cache at any moment. */
+    #[RunInSeparateProcess]
+    public function testAFileRemovedJustAfterItWasOpenedIsReadToTheEndAndNotMadeAnew(): void
+    {
+        // First of all: PHP looks up once which fopen a call means.
+        require __DIR__ . '/../Support/removed-after-opening.php';
+        $ref = $this->stored();
+        mkdir($this->root . '/cache');
+        file_put_contents($this->root . '/cache/' . self::sha(), self::CONTENT);
+
+        self::assertSame(self::CONTENT, stream_get_contents($this->cache()->open($ref, self::sha(), null)));
+        self::assertSame([], $this->inner->opened, 'read from the cache');
+        self::assertSame([], $this->kept());
+    }
+
+    public function testReadingAFileMakesItTheMostRecentlyUsed(): void
+    {
+        $cache = $this->cache();
+        $ref = $this->stored();
+        $cache->open($ref, self::sha(), null);
+        $cached = $this->root . '/cache/' . self::sha();
+        touch($cached, time() - 1000);
+
+        self::assertSame('3456', fread($cache->open($ref, self::sha(), new ByteRange(3, 6)), 4));
+        clearstatcache();
+        self::assertGreaterThan(time() - 100, filemtime($cached));
+        self::assertSame(self::CONTENT, file_get_contents($cached));
     }
 
     public function testOverTheLimitTheLeastRecentlyUsedGoesFirst(): void

@@ -64,6 +64,17 @@ final class RangesNotCachedTest extends WebTestCase
         self::assertSame(1, ignore_user_abort(), 'the fetch runs also when the caller is gone');
     }
 
+    public function testTheFirstRequestOfAPlayerFetchesASmallFileOnce(): void
+    {
+        $this->send('PUT', '0123456789');
+        exec('rm -rf ' . escapeshellarg($this->root . '/cache'));
+
+        self::assertSame('0123456789', $this->send('GET', null, ['HTTP_RANGE' => 'bytes=0-']));
+        self::assertSame(206, $this->client->getResponse()->getStatusCode());
+        self::assertSame('bytes 0-9/10', $this->client->getResponse()->headers->get('Content-Range'));
+        self::assertSame(['all'], $this->inner->opened);
+    }
+
     public function testAFetchThatFailsAfterTheAnswerIsOnlyLogged(): void
     {
         $this->send('PUT', '0123456789');

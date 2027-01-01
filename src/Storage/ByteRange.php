@@ -20,6 +20,12 @@ final class ByteRange
         return $this->end - $this->start + 1;
     }
 
+    /** Whether it is all of a file whose size is known. */
+    public function isWholeFile(): bool
+    {
+        return $this->start === 0 && $this->end + 1 === $this->fileSize;
+    }
+
     /**
      * The range a `Range` header asks for in a file of `$size` bytes: null for no header or one
      * this service ignores (several ranges), false for one that cannot be satisfied.
