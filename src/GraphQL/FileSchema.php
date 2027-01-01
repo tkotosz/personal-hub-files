@@ -60,7 +60,7 @@ final class FileSchema
             'Mutation.createUploadUrl' => fn ($root, array $args): array => $this->createUploadUrl($who(), (string) $args['name'], is_string($args['mediaType'] ?? null) ? $args['mediaType'] : null),
             'Mutation.createDirectory' => fn ($root, array $args): array => $this->createDirectory($who(), (string) $args['path']),
             'Mutation.deleteDirectory' => fn ($root, array $args): array => $this->deleteDirectory($who(), (string) $args['path']),
-            'Mutation.scanDrive' => fn (): array => $this->scanDrive($who()),
+            'Mutation.scanDrive' => fn ($root, array $args): array => $this->scanDrive($who(), is_string($args['directory'] ?? null) ? $args['directory'] : null),
         ], [
             'File' => fn (array $key): ?array => $caller === null ? null : $this->visible($caller, $this->records->findById((string) $key['id'])),
         ], $this->logger);
@@ -196,12 +196,14 @@ final class FileSchema
     }
 
     /** @return array<string, mixed> */
-    private function scanDrive(Caller $caller): array
+    private function scanDrive(Caller $caller, ?string $directory): array
     {
         try {
-            return [...$this->files->scanDrive($caller), 'userErrors' => []];
+            $path = $directory === null ? null : Path::parse($directory) ?? throw FilesError::invalidPath($directory);
+
+            return [...$this->files->scanDrive($caller, $path), 'userErrors' => []];
         } catch (FilesError $error) {
-            return ['added' => [], 'moved' => 0, 'removed' => 0, 'restored' => 0, 'skipped' => 0, 'userErrors' => [self::userError($error, [])]];
+            return ['added' => [], 'moved' => 0, 'removed' => 0, 'restored' => 0, 'skipped' => 0, 'userErrors' => [self::userError($error, $directory === null ? [] : ['directory'])]];
         }
     }
 

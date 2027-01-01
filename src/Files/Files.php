@@ -250,13 +250,121 @@ final class Files
      *
      * @return array{added: list<array<string, mixed>>, moved: int, removed: int, restored: int, skipped: int}
      */
-    public function scanDrive(Caller $caller): array
+    public function scanDrive(Caller $caller, ?Path $directory = null): array
     {
         if (!$caller->isOwner()) {
             throw FilesError::forbidden('*');
         }
 
-        return $this->scan();
+        return $directory === null ? $this->scan() : $this->scanDirectory($directory);
+    }
+
+    /**
+     * Brings in what the owner put into one directory of the hub's folder by hand, and what is below it, in seconds
+     * (the whole scan reads every folder). Only what is there counts: a file that is missing may have been moved
+     * to a folder this does not read, so that is left to the whole scan.
+     *
+     * @return array{added: list<array<string, mixed>>, moved: int, removed: int, restored: int, skipped: int}
+     */
+    private function scanDirectory(Path $directory): array
+    {
+        $result = ['added' => [], 'moved' => 0, 'removed' => 0, 'restored' => 0, 'skipped' => 0];
+        $folder = $this->tree->root();
+        if ($folder === null) {
+            return $result;
+        }
+        $known = $this->knownPaths();
+        foreach ([...$directory->ancestors(), $directory] as $path) {
+            $folder = $this->folderNamed($folder, $path->name()) ?? throw FilesError::notFound(sprintf('The folder "%s" in Drive', $path->value));
+            $this->tree->rememberFolder($path, $folder);
+            $this->rememberDirectory($path);
+        }
+        /** @var array<string, array{Path, StoredObject}> $seen */
+        $seen = [];
+        $paths = [];
+        $folders = [];
+        $directories = [];
+        $this->walk($folder, $directory, $seen, $paths, $folders, $directories, $result['skipped']);
+        foreach (array_intersect_key($seen, $known) as $ref => [$path]) {
+            $row = $this->db->fetchAssociative('SELECT * FROM files WHERE deleted_at IS NULL AND storage_ref = ?', [$ref]);
+            // stored, moved or deleted by the hub since the look started: left as it is
+            if ($row !== false && $row['path'] === $known[$ref]) {
+                $this->bringTo(FileRecords::file($row), $path, $result);
+            }
+        }
+        $this->takeIn(array_diff_key($seen, $known), $result);
+
+        return $result;
+    }
+
+    private function folderNamed(string $parent, string $name): ?string
+    {
+        foreach ($this->tree->children($parent) as $child) {
+            if ($child->isFolder() && self::nameOf($child) === $name) {
+                return $child->ref;
+            }
+        }
+
+        return null;
+    }
+
+    private static function nameOf(StoredObject $object): string
+    {
+        return trim(str_replace(['/', '\\'], '-', $object->name));
+    }
+
+    /** @return array<string, string> the paths of the files, by their object in the storage */
+    private function knownPaths(): array
+    {
+        /** @var array<string, string> */
+        return $this->db->fetchAllKeyValue('SELECT storage_ref, path FROM files WHERE deleted_at IS NULL');
+    }
+
+    private function rememberDirectory(Path $path): void
+    {
+        $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$path->value]);
+    }
+
+    /**
+     * A file the hub knows, at the path it was found at.
+     *
+     * @param array<string, mixed> $file
+     * @param array{added: list<array<string, mixed>>, moved: int, removed: int, restored: int, skipped: int} $result
+     */
+    private function bringTo(array $file, Path $path, array &$result): void
+    {
+        if ($path->value === $file['path']) {
+            return;
+        }
+        if ($this->records->findByPath($path) !== null) {
+            $result['skipped']++;
+            return;
+        }
+        $this->moveRecord((string) $file['id'], (string) $file['path'], $path);
+        $result['moved']++;
+    }
+
+    /**
+     * Files the hub does not know: new ones, and deleted ones that are back.
+     *
+     * @param array<string, array{Path, StoredObject}> $seen
+     * @param array{added: list<array<string, mixed>>, moved: int, removed: int, restored: int, skipped: int} $result
+     */
+    private function takeIn(array $seen, array &$result): void
+    {
+        foreach ($seen as $ref => [$path, $object]) {
+            if ($this->records->findByPath($path) !== null || $this->records->directoryExists($path)) {
+                $result['skipped']++;
+                continue;
+            }
+            $deleted = $this->db->fetchOne('SELECT id FROM files WHERE storage_ref = ? AND deleted_at IS NOT NULL AND left_storage_at IS NULL ORDER BY deleted_at DESC LIMIT 1', [$ref]);
+            if (is_string($deleted)) {
+                $this->restoreRecord($deleted, $path);
+                $result['restored']++;
+                continue;
+            }
+            $result['added'][] = $this->register($path, $object, $ref);
+        }
     }
 
     /**
@@ -286,8 +394,7 @@ final class Files
             return $result;
         }
         // as it is before the folders are read, which takes a while
-        /** @var array<string, string> $known the paths of the files, by their object in the storage */
-        $known = $this->db->fetchAllKeyValue('SELECT storage_ref, path FROM files WHERE deleted_at IS NULL');
+        $known = $this->knownPaths();
         $knownFolders = $this->tree->folders();
         $knownDirectories = array_filter($this->db->fetchFirstColumn('SELECT path FROM directories'), 'is_string');
         /** @var array<string, array{Path, StoredObject}> $seen */
@@ -321,15 +428,7 @@ final class Files
             if (isset($seen[$ref])) {
                 $path = $seen[$ref][0];
                 unset($seen[$ref]);
-                if ($path->value === $file['path']) {
-                    continue;
-                }
-                if ($this->records->findByPath($path) !== null) {
-                    $result['skipped']++;
-                    continue;
-                }
-                $this->moveRecord((string) $file['id'], (string) $file['path'], $path);
-                $result['moved']++;
+                $this->bringTo($file, $path, $result);
                 continue;
             }
             $this->markGone($file, $this->tree->whereIs($ref));
@@ -337,19 +436,7 @@ final class Files
         }
 
         // What is left of the known files was deleted by the hub since the scan started.
-        foreach (array_diff_key($seen, $known) as $ref => [$path, $object]) {
-            if ($this->records->findByPath($path) !== null || $this->records->directoryExists($path)) {
-                $result['skipped']++;
-                continue;
-            }
-            $deleted = $this->db->fetchOne('SELECT id FROM files WHERE storage_ref = ? AND deleted_at IS NOT NULL AND left_storage_at IS NULL ORDER BY deleted_at DESC LIMIT 1', [$ref]);
-            if (is_string($deleted)) {
-                $this->restoreRecord($deleted, $path);
-                $result['restored']++;
-                continue;
-            }
-            $result['added'][] = $this->register($path, $object, $ref);
-        }
+        $this->takeIn(array_diff_key($seen, $known), $result);
         $this->drive->recordScan([
             'added' => count($result['added']), 'moved' => $result['moved'], 'removed' => $result['removed'],
             'restored' => $result['restored'], 'skipped' => $result['skipped'],
@@ -367,7 +454,7 @@ final class Files
     private function walk(string $folderRef, ?Path $directory, array &$seen, array &$paths, array &$folders, array &$directories, int &$skipped): void
     {
         foreach ($this->tree->children($folderRef) as $child) {
-            $name = trim(str_replace(['/', '\\'], '-', $child->name));
+            $name = self::nameOf($child);
             if ($child->isFolder()) {
                 $path = Path::parse($directory === null ? $name : $directory->value . '/' . $name);
                 if ($path === null) {
@@ -378,7 +465,7 @@ final class Files
                 $folders[] = $child->ref;
                 $directories[] = $path->value;
                 foreach ([...$path->ancestors(), $path] as $known) {
-                    $this->db->executeStatement('INSERT INTO directories (path, created_at) VALUES (?, now()) ON CONFLICT (path) DO NOTHING', [$known->value]);
+                    $this->rememberDirectory($known);
                 }
                 $this->walk($child->ref, $path, $seen, $paths, $folders, $directories, $skipped);
                 continue;

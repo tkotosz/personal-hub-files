@@ -77,9 +77,9 @@ mutation FilesRestore($id: ID!)
   }
 }
 
-mutation FilesCheckDrive
-@mcpTool(name: "files_check_drive", description: "Checks the hub's Google Drive folder (personal-hub) now for what the owner changed there by hand: files added, moved, renamed, trashed, deleted or moved out, taken out of the trash. The hub does this every hour by itself; use it when the owner just put files into Drive and wants them in the hub now. Returns what it changed.") {
-  scanDrive {
+mutation FilesCheckDrive($directory: String)
+@mcpTool(name: "files_check_drive", description: "Checks the hub's Google Drive folder (personal-hub) now for what the owner changed there by hand: files added, moved, renamed, trashed, deleted or moved out, taken out of the trash. The hub does this every hour by itself; use it when the owner just put files into Drive and wants them in the hub now. Give `directory` (like `photos/imports/2026-05-01`) when they all went into one folder: only that one is read, in seconds, and the whole folder takes minutes. Without it also what was moved away or deleted is found. Returns what it changed.") {
+  scanDrive(directory: $directory) {
     added { id path }
     moved
     removed
