@@ -37,6 +37,26 @@ make serve   # the HTTP API on http://127.0.0.1:58100 (local-disk storage)
 
 It writes to `/cache`, and to `/data/files` with `local-disk`.
 
+## The read cache
+
+With `google-drive`, content read or written is kept in `/cache/read`, named by its sha256, up to
+`FILES_CACHE_MAX_BYTES` (default 10 GB, the least recently used goes first). Of a file that is not there:
+
+- **A range** is answered at once from Drive, with only that range. After the answer was sent, the same
+  thread of the server fetches the whole file, so the following ranges come from the disk. One such
+  fetch runs at a time, and a file over a tenth of the cache is left out, so this never takes more than
+  one thread, nor for long. A range that comes meanwhile is answered from Drive too.
+- **The whole file** is fetched first, then sent. Whoever asks for it meanwhile waits up to 30 seconds
+  for that copy, then reads from Drive.
+
+A lock per sha256 (`flock` on `<sha256>.lock`, shared by the server and the worker through the volume) keeps
+two from fetching the same file. It ends with its process; locks and `.part` files left behind by one that died are
+removed by the next fetch or upload. Content that does not match its sha256 is never kept. A file without a
+sha256 is read from Drive each time.
+
+One range from Drive is one call to connections (the token) and two to Google: `about` (whose account the
+token is of) and the bytes. There is no metadata call.
+
 ## Uploads from Claude
 
 A file attached to a claude.ai chat reaches the hub without the admin app: the `files_upload_url`

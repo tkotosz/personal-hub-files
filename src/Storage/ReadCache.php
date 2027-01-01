@@ -12,15 +12,30 @@ use App\Files\Path;
  * recently used content goes first when the cache is over its size. Anything in it may be
  * deleted at any time.
  *
+ * A range of a file that is not here comes straight from the storage, so its reader waits for no
+ * more than that. The file itself is brought here by `fetchWanted()`, after the answer was sent. A
+ * read of the whole file brings it here first. One lock per sha256 keeps two from fetching the same file.
+ *
  * A file without a sha256 is read straight from the storage each time: its content cannot be
  * checked, and these are the parts of a Google Takeout, up to 50 GB each, read once.
  */
 final class ReadCache implements Storage
 {
+    /** A file larger than this part of the cache (1 GB of the usual 10) is not fetched because of a range. */
+    private const int LARGE = 10;
+
+    /** The lock of the one fetch that may run after an answer. */
+    private const string AFTER_ANSWER = 'after-answer';
+
+    /** @var array{string, string}|null the reference and sha256 of the file a range was asked of */
+    private ?array $wanted = null;
+
     public function __construct(
         private readonly Storage $storage,
         private readonly string $directory,
         private readonly int $maxBytes,
+        /** How long a read of a whole file waits for another that is fetching it. */
+        private readonly float $waitSeconds = 30.0,
     ) {
     }
 
@@ -28,8 +43,13 @@ final class ReadCache implements Storage
     {
         $ref = $this->storage->put($path, $localFile, $mediaType, $ref);
         $sha256 = hash_file('sha256', $localFile);
-        if ($sha256 !== false && $this->ensureDirectory()) {
-            @copy($localFile, $this->file($sha256) . '.part') && @rename($this->file($sha256) . '.part', $this->file($sha256));
+        $lock = $sha256 === false ? null : $this->lock($sha256);
+        if ($lock !== null) {
+            $part = $this->part((string) $sha256);
+            if (!@copy($localFile, $part) || !@rename($part, $this->file((string) $sha256))) {
+                @unlink($part);
+            }
+            $lock->release();
             $this->prune();
         }
 
@@ -41,23 +61,44 @@ final class ReadCache implements Storage
         if ($sha256 === '') {
             return $this->storage->open($ref, $sha256, $range);
         }
-        $cached = $this->file($sha256);
-        if (!is_file($cached) && $this->ensureDirectory()) {
-            $this->fill($ref, $sha256, $cached);
+        $cached = $this->openCached($sha256, $range);
+        if ($cached !== null) {
+            return $cached;
         }
-        if (is_file($cached)) {
-            $stream = @fopen($cached, 'rb');
-            if ($stream !== false) {
-                @touch($cached);
-                if ($range !== null) {
-                    fseek($stream, $range->start);
-                }
+        if ($range === null) {
+            $this->fetchOrWait($ref, $sha256);
 
-                return $stream;
-            }
+            return $this->openCached($sha256, null) ?? $this->storage->open($ref, $sha256, null);
+        }
+        if (($range->fileSize ?? 0) <= intdiv($this->maxBytes, self::LARGE)) {
+            $this->wanted = [$ref, $sha256];
         }
 
         return $this->storage->open($ref, $sha256, $range);
+    }
+
+    /**
+     * Fetches the file a range was last asked of, unless it is here already or another is fetching
+     * it. To be called after the answer was sent: it takes as long as the file does. Only one such
+     * fetch runs at a time, so they keep at most one thread of the server. Whatever is left out is
+     * asked for again by the next range.
+     */
+    public function fetchWanted(): void
+    {
+        if ($this->wanted === null) {
+            return;
+        }
+        [$ref, $sha256] = $this->wanted;
+        $this->wanted = null;
+        $turn = $this->lock(self::AFTER_ANSWER);
+        try {
+            $lock = $turn === null ? null : $this->lock($sha256);
+            if ($lock !== null) {
+                $this->fetch($ref, $sha256, $lock);
+            }
+        } finally {
+            $turn?->release();
+        }
     }
 
     public function trash(string $ref): void
@@ -100,17 +141,70 @@ final class ReadCache implements Storage
         return $this->storage->status();
     }
 
-    /** Downloads the whole object into the cache; checks its sha256 before keeping it. */
-    private function fill(string $ref, string $sha256, string $cached): void
+    /** @return resource|null null when it is not here */
+    private function openCached(string $sha256, ?ByteRange $range)
     {
-        $temporary = $cached . '.' . bin2hex(random_bytes(4)) . '.part';
-        $source = $this->storage->open($ref, $sha256, null);
-        $target = @fopen($temporary, 'wb');
-        if ($target === false) {
-            fclose($source);
-
-            return;
+        $file = $this->file($sha256);
+        $stream = is_file($file) ? @fopen($file, 'rb') : false;
+        if ($stream === false) {
+            return null;
         }
+        @touch($file);
+        if ($range !== null) {
+            fseek($stream, $range->start);
+        }
+
+        return $stream;
+    }
+
+    /** When another fetches it for longer than the limit, it is not here afterwards. */
+    private function fetchOrWait(string $ref, string $sha256): void
+    {
+        $lock = $this->lock($sha256, $this->waitSeconds);
+        if ($lock !== null) {
+            $this->fetch($ref, $sha256, $lock);
+        }
+    }
+
+    /** Downloads the whole object into the cache; checks its sha256 before keeping it. Gives the lock back. */
+    private function fetch(string $ref, string $sha256, FileLock $lock): void
+    {
+        $file = $this->file($sha256);
+        $part = $this->part($sha256);
+        $source = $target = false;
+        try {
+            // Another may have brought it here while the lock was waited for.
+            if (is_file($file)) {
+                return;
+            }
+            $target = @fopen($part, 'wb');
+            if ($target === false) {
+                return;
+            }
+            $source = $this->storage->open($ref, $sha256, null);
+            if (self::copyAll($source, $target) === $sha256) {
+                @rename($part, $file);
+            }
+        } finally {
+            if (is_resource($source)) {
+                fclose($source);
+            }
+            if (is_resource($target)) {
+                fclose($target);
+                @unlink($part);
+            }
+            $lock->release();
+        }
+        $this->prune();
+    }
+
+    /**
+     * @param resource $source
+     * @param resource $target
+     * @return string|null the sha256 of what was written; null when it could not be written (a full disk)
+     */
+    private static function copyAll($source, $target): ?string
+    {
         $hash = hash_init('sha256');
         while (!feof($source)) {
             $chunk = fread($source, 1 << 20);
@@ -118,28 +212,29 @@ final class ReadCache implements Storage
                 break;
             }
             hash_update($hash, $chunk);
-            fwrite($target, $chunk);
+            if (@fwrite($target, $chunk) !== strlen($chunk)) {
+                return null;
+            }
         }
-        fclose($source);
-        fclose($target);
-        if (hash_final($hash) === $sha256) {
-            rename($temporary, $cached);
-            $this->prune();
-        } else {
-            @unlink($temporary);
-        }
+
+        return hash_final($hash);
     }
 
+    /** Removes what is over the limit, and what a process that died left behind. */
     private function prune(): void
     {
         $files = [];
         $total = 0;
         foreach (glob($this->directory . '/*') ?: [] as $file) {
-            if (str_ends_with($file, '.part') || !is_file($file)) {
+            if (str_ends_with($file, '.part') || str_ends_with($file, '.lock')) {
+                $this->removeLeftover($file);
                 continue;
             }
-            $size = (int) filesize($file);
-            $files[] = ['file' => $file, 'size' => $size, 'used' => (int) filemtime($file)];
+            if (!is_file($file)) {
+                continue;
+            }
+            $size = (int) @filesize($file);
+            $files[] = ['file' => $file, 'size' => $size, 'used' => (int) @filemtime($file)];
             $total += $size;
         }
         usort($files, static fn (array $a, array $b): int => $a['used'] <=> $b['used']);
@@ -152,9 +247,33 @@ final class ReadCache implements Storage
         }
     }
 
+    /** A half file or a lock is a leftover when nobody has the lock of its name. */
+    private function removeLeftover(string $file): void
+    {
+        $lock = $this->lock(explode('.', basename($file))[0]);
+        if ($lock !== null) {
+            // The file of the lock goes with the lock. Removed here, it could be another's by then.
+            if (str_ends_with($file, '.part')) {
+                @unlink($file);
+            }
+            $lock->release();
+        }
+    }
+
+    private function lock(string $name, float $waitSeconds = 0.0): ?FileLock
+    {
+        return $this->ensureDirectory() ? FileLock::take($this->directory . '/' . preg_replace('/[^0-9a-z-]/', '', $name) . '.lock', $waitSeconds) : null;
+    }
+
     private function file(string $sha256): string
     {
         return $this->directory . '/' . preg_replace('/[^0-9a-f]/', '', $sha256);
+    }
+
+    /** Each time another name, so two writers never share a half file. */
+    private function part(string $sha256): string
+    {
+        return $this->file($sha256) . '.' . bin2hex(random_bytes(4)) . '.part';
     }
 
     private function ensureDirectory(): bool

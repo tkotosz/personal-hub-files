@@ -15,7 +15,7 @@ final class ByteRangeTest extends TestCase
         foreach ($cases as $header => [$start, $end]) {
             $range = ByteRange::fromHeader($header, 10);
             self::assertInstanceOf(ByteRange::class, $range, $header);
-            self::assertSame([$start, $end], [$range->start, $range->end], $header);
+            self::assertSame([$start, $end, 10], [$range->start, $range->end, $range->fileSize], $header);
         }
     }
 

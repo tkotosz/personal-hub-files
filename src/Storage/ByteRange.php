@@ -7,7 +7,8 @@ namespace App\Storage;
 /** One byte range of a file, both ends included (as in an HTTP `Range` header). */
 final class ByteRange
 {
-    public function __construct(public readonly int $start, public readonly int $end)
+    /** @param int|null $fileSize the size of the whole file, when it is known */
+    public function __construct(public readonly int $start, public readonly int $end, public readonly ?int $fileSize = null)
     {
         if ($start < 0 || $end < $start) {
             throw new \InvalidArgumentException(sprintf('Invalid byte range %d-%d.', $start, $end));
@@ -35,7 +36,7 @@ final class ByteRange
                 return false;
             }
 
-            return new self(max(0, $size - $suffix), $size - 1);
+            return new self(max(0, $size - $suffix), $size - 1, $size);
         }
         $start = (int) $m[1];
         $end = $m[2] === '' ? $size - 1 : min((int) $m[2], $size - 1);
@@ -43,6 +44,6 @@ final class ByteRange
             return false;
         }
 
-        return new self($start, $end);
+        return new self($start, $end, $size);
     }
 }
