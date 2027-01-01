@@ -88,7 +88,8 @@ Claude are `mcp-tools/admin.graphql`, served at `GET /mcp-tools/admin.graphql`
   Drive (after a reconnect, or one the owner made).
 - What the owner changes by hand in the hub's folder (files added, moved, renamed, trashed,
   deleted, moved out; folders made or deleted) is brought in by the scan (`Files::scan`): hourly
-  on the worker, and `scanDrive`. Directories (the `directories` table) are listed empty too
+  on the worker, and `scanDrive`. `scanDrive(directory)` reads only one directory: it adds, moves and restores, and never
+  deletes, as what is missing there may be in a folder it does not read. Directories (the `directories` table) are listed empty too
   (`folders`, `directory(path)`); `createDirectory` makes the Drive folder at once, and the scan
   drops a directory whose Drive folder is gone (unless a file is still recorded below it). A file moved out of the folder or deleted for good in Drive is deleted
   here and not restorable (`left_storage_at`; the purge leaves Drive alone for it).

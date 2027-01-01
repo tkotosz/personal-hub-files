@@ -162,6 +162,6 @@ type Mutation {
   createDirectory(path: String!): DirectoryPayload!
   "Soft-deletes every file in a directory (restorable one by one) and forgets the directory. Refused (FOLDER_HAS_FOREIGN_FILES) in the rare case Drive will not let the hub trash its folder (a file in it someone else owns)."
   deleteDirectory(path: String!): DeleteDirectoryPayload!
-  "Owner only: scans the hub's Drive folder now for what was changed there by hand (the worker does it every hour): new files registered, moved ones moved, trashed or removed ones deleted, ones taken out of Drive's trash restored. Nothing for the local stand-in."
-  scanDrive: ScanDrivePayload!
+  "Owner only: scans the hub's Drive folder now for what was changed there by hand (the worker does it every hour): new files registered, moved ones moved, trashed or removed ones deleted, ones taken out of Drive's trash restored. Nothing for the local stand-in. With a directory only that one is read, and what is below it, which takes seconds instead of minutes: what was added there, moved there or taken out of the trash. NOT_FOUND when Drive has no such folder."
+  scanDrive(directory: String): ScanDrivePayload!
 }

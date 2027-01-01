@@ -178,6 +178,70 @@ final class GoogleDriveScanTest extends KernelTestCase
         self::assertSame([[], 0, 0, 0, 0], [$next['added'], $next['moved'], $next['removed'], $next['restored'], $next['skipped']]);
     }
 
+    public function testOneDirectoryIsLookedThroughWithoutReadingTheOthers(): void
+    {
+        $this->put('owner-notes/trip/a.txt', 'a');
+        $this->put('owner-notes/home/b.txt', 'b');
+        $moved = $this->put('owner-notes/home/moved.txt', 'moved');
+        $back = $this->put('owner-notes/trip/back.txt', 'back');
+        $this->files->deleteById(Caller::owner(), $back);
+        $this->drive->trashByHand($this->ref($back), false);
+        $day = $this->drive->folderByHand($this->folderId('owner-notes/trip'), 'day one');
+        $this->drive->fileByHand($day, 'new.txt', 'new');
+        $this->drive->moveByHand($this->ref($moved), $day);
+        $elsewhere = $this->drive->fileByHand($this->folderId('owner-notes/home'), 'elsewhere.txt', 'elsewhere');
+        $listed = [];
+        foreach (['owner-notes/trip', 'owner-notes/home'] as $path) {
+            $this->drive->afterListing[$this->folderId($path)] = static function () use (&$listed, $path): void {
+                $listed[] = $path;
+            };
+        }
+
+        $scan = $this->query('mutation { scanDrive(directory: "owner-notes/trip") { added { path } moved removed restored skipped userErrors { code } } }')['data']['scanDrive'];
+
+        self::assertSame(['added' => [['path' => 'owner-notes/trip/day one/new.txt']], 'moved' => 1, 'removed' => 0, 'restored' => 1, 'skipped' => 0, 'userErrors' => []], $scan);
+        self::assertSame(['owner-notes/trip'], $listed);
+        self::assertSame('owner-notes/trip/day one/moved.txt', $this->db->fetchOne('SELECT path FROM files WHERE id = ?', [$moved]));
+        self::assertNull($this->db->fetchOne('SELECT deleted_at FROM files WHERE id = ?', [$back]));
+        self::assertFalse($this->db->fetchOne('SELECT id FROM files WHERE storage_ref = ?', [$elsewhere]));
+        // it is not the look through everything that the connection shows
+        self::assertNull($this->query('{ drive { lastScan { added } } }')['data']['drive']['lastScan']);
+
+        // the whole scan has only the rest left to do
+        $rest = $this->files->scan();
+        self::assertSame(['owner-notes/home/elsewhere.txt'], array_column($rest['added'], 'path'));
+        self::assertSame([0, 0, 0, 0], [$rest['moved'], $rest['removed'], $rest['restored'], $rest['skipped']]);
+    }
+
+    public function testAFolderOnlyMadeInDriveIsFoundByItsPath(): void
+    {
+        $this->put('owner-notes/trip/a.txt', 'a');
+        $folder = $this->drive->folderByHand($this->folderId('owner-notes'), 'imports');
+        $day = $this->drive->folderByHand($folder, '2026-05-01');
+        $this->drive->fileOfATakeout($day, 'takeout-1-001.zip', 'a part');
+
+        $scan = $this->files->scanDrive(Caller::owner(), Path::parse('owner-notes/imports/2026-05-01'));
+
+        self::assertSame(['owner-notes/imports/2026-05-01/takeout-1-001.zip'], array_column($scan['added'], 'path'));
+        // the next file of the hub goes into the folder that is there
+        $id = $this->put('owner-notes/imports/2026-05-01/next.txt', 'next');
+        self::assertSame([$day], $this->drive->files[$this->ref($id)]['parents']);
+    }
+
+    public function testADirectoryDriveDoesNotHaveIsSaidAndNothingIsTakenAway(): void
+    {
+        $id = $this->put('owner-notes/trip/a.txt', 'a');
+        $this->drive->trashByHand($this->ref($id));
+
+        foreach (['owner-notes/gone' => 'NOT_FOUND', 'owner-notes//trip' => 'INVALID_PATH'] as $path => $code) {
+            $scan = $this->query('mutation($path: String) { scanDrive(directory: $path) { added { path } userErrors { path code } } }', ['path' => $path])['data']['scanDrive'];
+            self::assertSame(['added' => [], 'userErrors' => [['path' => ['directory'], 'code' => $code]]], $scan);
+        }
+        // a file that is missing is left to the whole scan
+        self::assertSame(0, $this->files->scanDrive(Caller::owner(), Path::parse('owner-notes/trip'))['removed']);
+        self::assertNull($this->db->fetchOne('SELECT deleted_at FROM files WHERE id = ?', [$id]));
+    }
+
     public function testAFileTrashedByHandIsDeletedAndCanBeRestored(): void
     {
         $id = $this->put('owner-notes/trip/a.txt', 'a');
