@@ -15,8 +15,18 @@ final class ByteRangeTest extends TestCase
         foreach ($cases as $header => [$start, $end]) {
             $range = ByteRange::fromHeader($header, 10);
             self::assertInstanceOf(ByteRange::class, $range, $header);
-            self::assertSame([$start, $end], [$range->start, $range->end], $header);
+            self::assertSame([$start, $end, 10], [$range->start, $range->end, $range->fileSize], $header);
         }
+    }
+
+    public function testWhetherItIsAllOfTheFile(): void
+    {
+        foreach (['bytes=0-' => true, 'bytes=0-9' => true, 'bytes=-10' => true, 'bytes=0-8' => false, 'bytes=1-' => false] as $header => $whole) {
+            $range = ByteRange::fromHeader($header, 10);
+            self::assertInstanceOf(ByteRange::class, $range, $header);
+            self::assertSame($whole, $range->isWholeFile(), $header);
+        }
+        self::assertFalse((new ByteRange(0, 9))->isWholeFile(), 'the size is not known');
     }
 
     public function testIgnoredAndUnsatisfiable(): void

@@ -210,8 +210,11 @@ final class FilesController
         $stream = $this->storage->open((string) $file['storageRef'], (string) $file['sha256'], $range);
 
         return new StreamedResponse(function () use ($stream, $length): void {
+            // A caller that closes the connection, even one that has everything, must not end the
+            // script: FetchAfterAnswer still has to run. So the loop itself stops when it is gone.
+            ignore_user_abort(true);
             $left = $length;
-            while ($left > 0 && !feof($stream)) {
+            while ($left > 0 && !feof($stream) && connection_aborted() === 0) {
                 $chunk = fread($stream, min(self::CHUNK, $left));
                 if ($chunk === false || $chunk === '') {
                     break;
@@ -221,7 +224,7 @@ final class FilesController
                 $left -= strlen($chunk);
             }
             fclose($stream);
-            if ($left > 0) {
+            if ($left > 0 && connection_aborted() === 0) {
                 $this->logger->error('A file ended early while it was sent.', ['missingBytes' => $left]);
             }
         }, $status, $headers);
